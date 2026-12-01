@@ -131,6 +131,26 @@ type Model struct {
 	// every code path goes through the same cache.
 	credCache *credentialCache
 
+	// Self-update, see update.go. version is the running release
+	// ("dev" for local builds), updates the release source (nil when
+	// the app was not given one), and updateLatest a newer tag that is
+	// known to exist, empty when there is none.
+	version      string
+	updates      updater
+	updateLatest string
+	// updateRunning is true while a swap is in flight, updateSpinnerID
+	// its notification, and updatedTo the tag installed this session
+	// (the process itself keeps running the old version until restart).
+	updateRunning   bool
+	updateSpinnerID int
+	updatedTo       string
+	// updateChecking is true while a lookup the user asked for is in
+	// flight, updateCheckSpinnerID its notification, and updateCheckedAt
+	// when this session last got an answer from the release source.
+	updateChecking       bool
+	updateCheckSpinnerID int
+	updateCheckedAt      time.Time
+
 	width  int
 	height int
 }
@@ -707,6 +727,12 @@ func (m Model) Init() tea.Cmd {
 		events, _ := m.sharedActivities.Events()
 		cmds = append(cmds, observeActivitiesCmd(events))
 	}
+	if c := m.updateCheckCmd(time.Now()); c != nil {
+		cmds = append(cmds, c)
+	}
+	if c := m.updateRecheckCmd(); c != nil {
+		cmds = append(cmds, c)
+	}
 	// Init every tab so configured startup tabs all kick off their
 	// initial fetches in the background — not just the active one.
 	// Each tab's commands are wrapped so their results route back to
@@ -1037,6 +1063,21 @@ func (m Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case pimActivatedMsg:
 		return m, m.handlePIMActivated(msg)
+
+	case updateCheckedMsg:
+		return m, m.handleUpdateChecked(msg)
+
+	case checkUpdatesMsg:
+		return m, m.startManualCheck()
+
+	case updateRecheckMsg:
+		return m, m.handleUpdateRecheck()
+
+	case startUpdateMsg:
+		return m, m.startUpdate()
+
+	case updateAppliedMsg:
+		return m, m.handleUpdateApplied(msg)
 
 	case toggleHelpMsg:
 		if m.helpOverlay.Active {
@@ -1457,6 +1498,17 @@ func (m *Model) buildCommands() []command {
 		hint := km.JumpBinding(idx).Short()
 		cmds = append(cmds, command{name: label, hint: hint, section: secOpen, action: func() commandAction {
 			return commandAction{msg: jumpTabMsg{index: idx}}
+		}})
+	}
+
+	if m.updateOffered() {
+		cmds = append(cmds, command{name: "Update lazyaz to " + m.updateLatest, section: secApp, action: func() commandAction {
+			return commandAction{msg: startUpdateMsg{}}
+		}})
+	}
+	if m.checkOffered() {
+		cmds = append(cmds, command{name: "Check for updates", section: secApp, action: func() commandAction {
+			return commandAction{msg: checkUpdatesMsg{}}
 		}})
 	}
 

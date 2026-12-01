@@ -34,6 +34,21 @@ func main() {
 		return
 	}
 
+	cleanupOldBinary()
+
+	// "lazyaz update" replaces the binary and exits. It needs no Azure
+	// login, so it runs before any credential work.
+	if flag.Arg(0) == "update" {
+		ctx, cancel := context.WithTimeout(context.Background(), updateTimeout)
+		err := runUpdate(ctx, selfUpdater{}, version, os.Stdout)
+		cancel()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "update failed: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	cred, err := azure.NewDefaultCredential()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "failed to initialize default azure credential: %v\n", err)
@@ -55,7 +70,7 @@ func main() {
 		cfg,
 		db,
 		km,
-	)
+	).WithUpdates(version, selfUpdater{})
 
 	program := tea.NewProgram(model, tea.WithFilter(ui.MouseEventFilter))
 

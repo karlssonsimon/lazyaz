@@ -32,6 +32,18 @@ go install github.com/karlssonsimon/lazyaz/cmd/lazyaz@latest
 
 Requires Azure CLI logged in (`az login`). Go install additionally needs Go 1.25+.
 
+## Update
+
+```bash
+lazyaz update
+```
+
+lazyaz also checks for a newer release once a day and shows a hint in the tab
+bar when there is one. Run **Update lazyaz** from the command palette to
+install it, then restart, or **Check for updates** to look right now. Nothing
+is installed without you asking; set `"update_check": false` in `config.json`
+to turn the daily check off.
+
 ## Quick start
 
 ```bash

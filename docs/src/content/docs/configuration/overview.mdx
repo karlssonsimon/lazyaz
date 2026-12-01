@@ -14,6 +14,7 @@ The main config file is `config.json`:
   "theme": "Default Dark",
   "download_dir": "~/Downloads",
   "nerdfonts": true,
+  "update_check": true,
   "pim": { "default_duration": "2h" },
   "tabs": [
     { "kind": "blob", "subscription": "<subscription-id>" },
@@ -35,6 +36,15 @@ Controls whether tab badges use Nerd Font glyphs (default) or terminal-safe
 Unicode fallbacks. Set `"nerdfonts": false` if your terminal isn't using a
 Nerd Font — there's no reliable runtime detection, so the choice is
 config-driven.
+
+### `update_check`
+
+Once a day lazyaz asks GitHub whether a newer release exists and, if so,
+shows a hint in the tab bar. Nothing is downloaded or installed until you run
+the update yourself, with **Update lazyaz** in the command palette or
+`lazyaz update` in a shell. Set `"update_check": false` to turn the daily
+lookup off; `lazyaz update` and **Check for updates** in the command palette
+still work.
 
 ### `pim`
 

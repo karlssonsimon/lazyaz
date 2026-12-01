@@ -114,6 +114,7 @@ type TabBarStyles struct {
 	Number       lipgloss.Style // "1" prefix on inactive tabs
 	Sep          lipgloss.Style // spacing between tabs
 	Bar          lipgloss.Style // full-width bar wrapper
+	Hint         lipgloss.Style // app status at the right end (update available)
 }
 
 // color converts a Base16 hex string to a color.Color, prepending "#".
@@ -432,6 +433,9 @@ func NewStyles(s Scheme) Styles {
 		Sep: lipgloss.NewStyle().
 			Background(surface),
 		Bar: lipgloss.NewStyle().
+			Background(surface),
+		Hint: lipgloss.NewStyle().
+			Foreground(warning).
 			Background(surface),
 	}
 

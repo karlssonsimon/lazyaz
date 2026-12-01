@@ -329,3 +329,28 @@ func TestLoadConfigPIMAbsent(t *testing.T) {
 		t.Fatalf("PIM.DefaultDuration = %q, want empty", got)
 	}
 }
+
+func TestLoadConfigUpdateCheck(t *testing.T) {
+	cases := []struct {
+		name, json string
+		want       bool
+	}{
+		{"absent means on", `{"theme": "Default Dark"}`, true},
+		{"explicit true", `{"update_check": true}`, true},
+		{"explicit false", `{"update_check": false}`, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(tc.json), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if got := loadConfigFromDir(dir).UpdateCheckEnabled(); got != tc.want {
+				t.Fatalf("UpdateCheckEnabled() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	if !loadConfigFromDir(t.TempDir()).UpdateCheckEnabled() {
+		t.Fatal("UpdateCheckEnabled() = false without a config file, want true")
+	}
+}

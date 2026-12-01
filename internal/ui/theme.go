@@ -58,6 +58,10 @@ type Config struct {
 	Schemes       []Scheme `json:"-"`
 	// PIM holds Privileged Identity Management settings.
 	PIM PIMConfig `json:"pim"`
+	// UpdateCheck controls the daily lookup for a newer release. Absent
+	// means on; "update_check": false is for users who do not want the
+	// app contacting github.com on its own.
+	UpdateCheck *bool `json:"update_check,omitempty"`
 }
 
 // PIMConfig is the "pim" section of config.json.
@@ -129,6 +133,15 @@ func (c Config) ScrolloffValue() int {
 		return 0
 	}
 	return *c.Scrolloff
+}
+
+// UpdateCheckEnabled resolves the tristate UpdateCheck field: on unless
+// the config explicitly turns it off.
+func (c Config) UpdateCheckEnabled() bool {
+	if c.UpdateCheck == nil {
+		return true
+	}
+	return *c.UpdateCheck
 }
 
 // NerdfontsEnabled resolves the tristate Nerdfonts field to a bool.

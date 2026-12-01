@@ -15,6 +15,24 @@ Yes. lazyaz uses `DefaultAzureCredential` which relies on `az login` for local d
 
 No. The install script downloads a prebuilt binary. Go is only needed if you prefer `go install github.com/karlssonsimon/lazyaz/cmd/lazyaz@latest` (requires Go 1.25+).
 
+### How do I update?
+
+Run `lazyaz update`, or pick **Update lazyaz** from the command palette when
+the tab bar shows that a newer version is available, then restart. The update
+downloads the release for your platform, verifies its checksum, and replaces
+the binary in place.
+
+lazyaz looks for a newer release once a day, also in a session left open,
+and never installs one on its own. **Check for updates** in the command
+palette looks right away. Set `"update_check": false` in `config.json` to
+turn the daily lookup off; the palette command still works.
+Builds made with `go install` have no release version and do not update
+themselves; run `go install` again instead.
+
+If the binary lives in a directory you cannot write to, such as
+`/usr/local/bin` after an install with `sudo`, the update says so and leaves
+the binary alone. Re-run the install command the same way to update.
+
 ### Does it work on Windows / macOS / Linux?
 
 Yes. lazyaz is a Go binary that runs on all three platforms. It uses your terminal's capabilities for rendering, so any modern terminal emulator works.

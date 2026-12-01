@@ -51,6 +51,7 @@ func loadConfigFromDir(dir string) Config {
 			Tabs        []TabConfig `json:"tabs"`
 			Nerdfonts   *bool       `json:"nerdfonts"`
 			PIM         PIMConfig   `json:"pim"`
+			UpdateCheck *bool       `json:"update_check"`
 		}
 		if json.Unmarshal(data, &fileCfg) == nil {
 			if fileCfg.ThemeName != "" {
@@ -60,6 +61,7 @@ func loadConfigFromDir(dir string) Config {
 			cfg.Tabs = fileCfg.Tabs
 			cfg.Nerdfonts = fileCfg.Nerdfonts
 			cfg.PIM = fileCfg.PIM
+			cfg.UpdateCheck = fileCfg.UpdateCheck
 		}
 	}
 

@@ -15,13 +15,15 @@ const (
 
 // renderTabBar paints a single-line bar:
 //
-//	1 ▦ Dashboard    2 ▲ Blob    3 ⌬ Key Vault    4 ⇄ Service Bus
+//	1 ▦ Dashboard    2 ▲ Blob    3 ⌬ Key Vault         ↑ v0.36.0 available
 //
 // Active tab is marked by a selBg-highlighted card + bold name +
-// accent-colored icon. Inactive tabs sit muted on the bar bg.
-func renderTabBar(tabs []Tab, activeIdx int, tabStyles ui.TabBarStyles, icons ui.Icons, width int) string {
+// accent-colored icon. Inactive tabs sit muted on the bar bg. hint is
+// app-level status pinned to the right end; it is dropped when the bar
+// is too narrow to hold it clear of the tabs.
+func renderTabBar(tabs []Tab, activeIdx int, tabStyles ui.TabBarStyles, icons ui.Icons, width int, hint string) string {
 	if len(tabs) == 0 {
-		return tabStyles.Bar.Render(strings.Repeat(" ", width))
+		return padTabBar("", tabStyles, width, hint)
 	}
 
 	kindCount := map[TabKind]int{}
@@ -65,11 +67,31 @@ func renderTabBar(tabs []Tab, activeIdx int, tabStyles ui.TabBarStyles, icons ui
 		parts = append(parts, rendered)
 	}
 
-	line := strings.Join(parts, "")
-	if w := ansi.StringWidth(line); w < width {
-		line += tabStyles.Bar.Render(strings.Repeat(" ", width-w))
+	return padTabBar(strings.Join(parts, ""), tabStyles, width, hint)
+}
+
+const (
+	// tabHintGap is the least blank space between the last tab and the hint.
+	tabHintGap = 2
+	// tabHintMargin keeps the hint off the terminal's right edge.
+	tabHintMargin = 1
+)
+
+// padTabBar fills line out to width with the bar background, placing
+// hint at the right end when it fits.
+func padTabBar(line string, tabStyles ui.TabBarStyles, width int, hint string) string {
+	free := width - ansi.StringWidth(line)
+	if free <= 0 {
+		return line
 	}
-	return line
+	hintWidth := ansi.StringWidth(hint)
+	if hint == "" || free < tabHintGap+hintWidth+tabHintMargin {
+		return line + tabStyles.Bar.Render(strings.Repeat(" ", free))
+	}
+	return line +
+		tabStyles.Bar.Render(strings.Repeat(" ", free-hintWidth-tabHintMargin)) +
+		tabStyles.Hint.Render(hint) +
+		tabStyles.Bar.Render(strings.Repeat(" ", tabHintMargin))
 }
 
 // tabIndexAtX returns the tab index for a click at screen column x,
