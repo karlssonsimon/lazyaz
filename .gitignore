@@ -7,8 +7,8 @@ bin/
 *.dylib
 *.test
 *.out
-main
-lazyaz
+/main
+/lazyaz
 
 # Docs
 docs/node_modules/
