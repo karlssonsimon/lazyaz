@@ -26,8 +26,9 @@ lazyaz looks for a newer release once a day, also in a session left open,
 and never installs one on its own. **Check for updates** in the command
 palette looks right away. Set `"update_check": false` in `config.json` to
 turn the daily lookup off; the palette command still works.
-Builds made with `go install` have no release version and do not update
-themselves; run `go install` again instead.
+A build made with `go install …@latest` or `@<tag>` counts as that release
+and updates the same way. A binary built from a local checkout has no release
+version, so it neither checks nor updates.
 
 If the binary lives in a directory you cannot write to, such as
 `/usr/local/bin` after an install with `sudo`, the update says so and leaves

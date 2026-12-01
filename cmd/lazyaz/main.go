@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"runtime/debug"
 	"sync/atomic"
 	"time"
 
@@ -28,6 +29,9 @@ func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.BoolVar(showVersion, "v", false, "print version and exit (shorthand)")
 	flag.Parse()
+
+	buildInfo, _ := debug.ReadBuildInfo()
+	version = resolveVersion(version, buildInfo)
 
 	if *showVersion {
 		fmt.Println(version)
