@@ -46,6 +46,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				f.Insert(text)
 			}
 			return m, nil
+		case m.promote.form.Active:
+			if f := m.promote.form.FocusedField(); f != nil {
+				f.Insert(text)
+			}
+			return m, nil
+		case m.promote.phase == promotePickSub:
+			m.promote.subs.TypeText(text)
+			return m, nil
+		case m.promote.phase == promotePickStore:
+			m.promote.stores.TypeText(text)
+			return m, nil
 		default:
 			return m.updateFocusedList(msg)
 		}
@@ -93,6 +104,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case settingDeletedMsg:
 		return m.handleSettingDeleted(msg)
 
+	case promoteStoresMsg:
+		return m.handlePromoteStores(msg)
+
+	case promoteTargetLoadedMsg:
+		return m.handlePromoteTargetLoaded(msg)
+
+	case promoteDoneMsg:
+		return m.handlePromoteDone(msg)
+
 	case clipboardMsg:
 		if msg.err != nil {
 			m.Notify(appshell.LevelError, fmt.Sprintf("Clipboard: %s", msg.err.Error()))
@@ -111,11 +131,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseClickMsg:
 		// Overlays are keyboard-only; swallow clicks under them.
 		switch m.inputMode() {
-		case ModeNormal, ModeListFilter:
+		case ModeNormal, ModeListFilter, ModeVisualLine:
 		default:
 			return m, nil
 		}
 		if consumed, double := m.handleMouseClick(msg); consumed {
+			// A click moves the cursor; an open visual range must be
+			// redrawn to match what Esc would commit.
+			if m.visual.Active() {
+				m.refreshSelectionDisplay()
+			}
 			if double {
 				return m.handleEnter()
 			}
@@ -176,9 +201,15 @@ func (m Model) handleSettingsLoaded(msg settingsLoadedMsg) (Model, tea.Cmd) {
 	m.settings = msg.settings
 	m.settingsList.Title = fmt.Sprintf("Settings (%d)", len(m.settings))
 	ui.SetItemsPreserveKey(&m.settingsList, settingsToItems(m.settings), settingItemKey)
+	// A reload can reorder or drop rows under an open visual range.
+	if m.visual.Active() {
+		m.refreshSelectionDisplay()
+	}
 	m.refreshOpenValue()
 
 	if msg.done {
+		// The list is final: marks on settings that no longer exist go.
+		m.pruneMarks()
 		status := fmt.Sprintf("Loaded %d settings in %s", len(m.settings), time.Since(m.LoadingStartedAt).Round(time.Millisecond))
 		m.ClearLoading()
 		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelSuccess, status)
@@ -219,12 +250,27 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 		case ui.ConfirmActionConfirm:
 			act := m.confirmAction
 			m.confirmAction = nil
+			// Only the promote plan's own dialog moves the flow on;
+			// other confirmations opened while writes run are theirs.
+			if m.promote.planOpen {
+				m.promote.planOpen = false
+				m.promote.writing = true
+				m.startSpin(&m.promote.planSpinner, fmt.Sprintf("Promoting to %s...", m.promote.targetStore.Name))
+				if act != nil {
+					return m, act()
+				}
+				return m, nil
+			}
 			if act != nil {
 				m.StartLoading(m.focus, "Working...")
 				return m, tea.Batch(m.Spinner.Tick, act())
 			}
 		case ui.ConfirmActionCancel:
 			m.confirmAction = nil
+			if m.promote.planOpen {
+				m.promote.planOpen = false
+				m.cancelPromote("Promote cancelled")
+			}
 		}
 		return m, nil
 
@@ -234,8 +280,27 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 			return m.handleCreateFormKey(key)
 		case m.createFlagForm.Active:
 			return m.handleCreateFlagFormKey(key)
+		case m.promote.form.Active:
+			return m.handlePromoteFormKey(key)
 		}
 		return m.handleFormKey(key)
+
+	case ModePromotePicker:
+		return m.handlePromoteKey(key)
+
+	case ModePromoteBusy:
+		// The target is being read for the plan. Nothing else may
+		// happen underneath it; cancelling is the only way out.
+		switch {
+		case ui.ShouldQuit(key, m.Keymap.Quit, true):
+			return m, tea.Quit
+		case m.Keymap.Cancel.Matches(key), m.Keymap.ThemeCancel.Matches(key):
+			m.cancelPromote("Promote cancelled")
+		}
+		return m, nil
+
+	case ModeVisualLine:
+		return m.handleVisualLineKey(msg, key)
 
 	case ModeActionMenu:
 		if selected, act := m.actionMenu.handleKey(key, m.Keymap); selected {
@@ -338,6 +403,24 @@ func (m Model) handleNormalKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) {
 	case m.Keymap.ActionMenu.Matches(key):
 		m.actionMenu.open(m.buildActions())
 		return m, nil
+	case m.Keymap.ToggleMark.Matches(key):
+		if m.focus == settingsPane {
+			m.toggleCurrentMark()
+			return m, nil
+		}
+	case m.Keymap.ToggleVisualLine.Matches(key):
+		if m.focus == settingsPane {
+			m.toggleVisualLineMode()
+			return m, nil
+		}
+	case m.Keymap.ExitVisualLine.Matches(key):
+		if m.focus == settingsPane && m.marked.Len() > 0 {
+			n := m.marked.Len()
+			m.marked.Clear()
+			m.refreshSelectionDisplay()
+			m.Notify(appshell.LevelInfo, fmt.Sprintf("Cleared %d marks", n))
+			return m, nil
+		}
 	case m.Keymap.CopyPalette.Matches(key):
 		return m.openCopyPalette()
 	case !m.EmbeddedMode && m.Keymap.ToggleThemePicker.Matches(key):
@@ -366,6 +449,72 @@ func (m Model) handleNormalKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) {
 	}
 
 	return m.updateFocusedList(msg)
+}
+
+// handleVisualLineKey handles keys while a visual-line range is open on
+// the settings list: motion extends the range, o swaps the anchor, esc
+// commits the range as marks.
+func (m Model) handleVisualLineKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) {
+	if ui.ShouldQuit(key, m.Keymap.Quit, false) {
+		return m, tea.Quit
+	}
+	if before := m.settingsList.Index(); m.scrollMotion(key) {
+		if m.settingsList.Index() != before {
+			m.refreshSelectionDisplay()
+			m.syncValueToSelection()
+		}
+		return m, nil
+	}
+	// Keys that leave the pane or act on the selection end visual mode
+	// the way Esc does, then do what they normally do: Tab moves on,
+	// Enter opens the value, the action menu opens with the range
+	// already marked.
+	if m.Keymap.NextFocus.Matches(key) || m.Keymap.PreviousFocus.Matches(key) ||
+		m.Keymap.NavigateLeft.Matches(key) || m.Keymap.BackspaceUp.Matches(key) ||
+		m.Keymap.OpenFocused.Matches(key) || m.Keymap.OpenFocusedAlt.Matches(key) ||
+		m.Keymap.ActionMenu.Matches(key) {
+		m.commitVisualSelection()
+		m.visual.Stop()
+		m.refreshSelectionDisplay()
+		m.Notify(appshell.LevelInfo, fmt.Sprintf("Visual mode off. %d marked.", m.marked.Len()))
+		return m.handleNormalKey(msg, key)
+	}
+
+	switch {
+	case m.Keymap.FilterInput.Matches(key):
+		// Filtering changes which rows are visible, and the range is
+		// defined over visible rows: what is highlighted and what Esc
+		// commits would drift apart. One thing at a time.
+		m.Notify(appshell.LevelInfo, "Finish the selection first (Esc), then filter")
+		return m, nil
+	case m.Keymap.HalfPageDown.Matches(key):
+		m.scrollFocusedHalfPage(1)
+		m.refreshSelectionDisplay()
+		m.syncValueToSelection()
+		return m, nil
+	case m.Keymap.HalfPageUp.Matches(key):
+		m.scrollFocusedHalfPage(-1)
+		m.refreshSelectionDisplay()
+		m.syncValueToSelection()
+		return m, nil
+	case m.Keymap.VisualSwapAnchor.Matches(key):
+		m.swapVisualAnchor()
+		m.refreshSelectionDisplay()
+		m.syncValueToSelection()
+		return m, nil
+	case m.Keymap.ToggleVisualLine.Matches(key), m.Keymap.ExitVisualLine.Matches(key):
+		m.commitVisualSelection()
+		m.visual.Stop()
+		m.refreshSelectionDisplay()
+		m.Notify(appshell.LevelInfo, fmt.Sprintf("Visual mode off. %d marked.", m.marked.Len()))
+		return m, nil
+	}
+	before := m.settingsList.Index()
+	mdl, cmd := m.updateFocusedList(msg)
+	if mdl.visual.Active() && mdl.settingsList.Index() != before {
+		mdl.refreshSelectionDisplay()
+	}
+	return mdl, cmd
 }
 
 // updateFocusedList forwards a message to the focused list. Cursor

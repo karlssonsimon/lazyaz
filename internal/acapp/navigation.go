@@ -46,6 +46,9 @@ func (m Model) selectSubscription(sub azure.Subscription) (Model, tea.Cmd) {
 	m.hasStore = false
 	m.currentStore = appconfig.Store{}
 	m.closeValue()
+	m.cancelPromoteOnScopeChange()
+	m.clearSelectionState()
+	m.refreshSelectionDisplay()
 	m.transitionTo(storesPane)
 
 	if cached, ok := m.cache.stores.Get(sub.ID); ok {
@@ -104,11 +107,23 @@ func (m Model) selectStore(store appconfig.Store) (Model, tea.Cmd) {
 	m.currentStore = store
 	m.hasStore = true
 	m.closeValue()
+	m.cancelPromoteOnScopeChange()
+	m.clearSelectionState()
+	m.refreshSelectionDisplay()
 	m.transitionTo(settingsPane)
 	ui.SelectByKey(&m.storesList, store.Name, storeItemKey)
 
 	updated, fetch := m.repopulateSettings()
 	return updated, recordDeparture(updated, depart, fetch)
+}
+
+// cancelPromoteOnScopeChange ends a promote flow that has not been
+// confirmed when the store under it changes: its sources belong to the
+// store it started from. Writes already confirmed carry on and report.
+func (m *Model) cancelPromoteOnScopeChange() {
+	if m.promote.active() && !m.promote.writing {
+		m.cancelPromote("Promote cancelled: the source store changed")
+	}
 }
 
 // repopulateSettings fills the settings list from cache or clears it,

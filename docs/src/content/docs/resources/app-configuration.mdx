@@ -37,6 +37,9 @@ Three Miller columns, left to right:
 | `a` | Action menu: edit value, yank, open a Key Vault reference, refresh |
 | `y` | Yank the value to the clipboard |
 | `Y` | Copy palette: key, value, label, store endpoint, and for references the vault, secret and URI |
+| `Space` | Mark / unmark a setting |
+| `V` | Visual-line selection; `o` swaps the anchor, `Esc` commits the range as marks, as does leaving the pane. Filtering waits until the selection is finished |
+| `Esc` | With marks and no selection open: clear the marks |
 | `K` | Toggle the inspect strip |
 | `r` | Refresh the current column |
 
@@ -85,6 +88,9 @@ Press `a` on a setting, in the list or in the value pane, and choose
 `Esc` cancels. A confirmation then shows the old and new value, with a
 reminder that applications reading the store see the change at once.
 The key, label and content type stay as they were.
+
+Tags on the setting are kept by every write, edits and flag flips
+included.
 
 The save is conditional: it carries the version tag the value was read
 with, so if someone changed the setting after you opened it, the save is
@@ -143,6 +149,44 @@ in the vault. There is no undo. Locked settings cannot be deleted until
 unlocked in the portal.
 
 Locking is not available yet.
+
+## Promoting settings to another store
+
+When environments are separate stores, moving configuration between them
+is a copy from one store to another. Mark the settings with `Space`, or
+select a range with `V` and `Esc`, then `a` → **Promote N marked to
+another store...**. With nothing marked the action promotes the setting
+under the cursor.
+
+1. **Pick the subscription**, the current one first, then **the store**.
+   Stores from another tenant work through that subscription's own
+   credential.
+2. **Choose how labels and flags travel.** An empty target label keeps
+   each setting's own label; a label maps every setting to it; `\0` maps
+   them to the unlabelled value (the Azure CLI's spelling for no label). A target label is refused when the same
+   key is marked under several labels, since they would all land on one
+   value. With flags set to **off**, the default, a flag that is new to
+   the target arrives disabled and a flag already there keeps the state
+   the target has, so copying never switches a flag on or off. `keep`
+   copies the source's state instead.
+3. **Review the plan.** Each setting is listed as `+` new, `~` changed,
+   `=` identical (skipped) or `!` locked in the target (skipped), with
+   counts and the resulting flag state. Nothing has been written yet.
+   While the target is being read for the plan, only `Esc` works: the
+   source store cannot change under a plan in the making.
+4. **Confirm.** Writes are conditional on the target's current version, so
+   a value changed in the target meanwhile fails for that key and the
+   rest continue. The result names every key that failed and why.
+
+The plan is built from what both stores hold at that moment: the source
+is re-read along with the target, so a value from the tab's cache is never
+what gets written. When you confirm, the source is checked once more; if
+a planned setting changed or disappeared there while the dialog was open,
+nothing is written and you are asked to run promote again. Tags travel with a setting, and a setting that differs
+from the target only in its tags counts as changed.
+
+Promote copies; the source store is never changed. Marks stay after a
+promotion so the same set can go to a second store.
 
 ## Inspect panel
 

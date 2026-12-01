@@ -213,7 +213,7 @@ func addSettingCmd(svc *appconfig.Service, store appconfig.Store, key, label, va
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		created, err := svc.AddSetting(ctx, store, key, label, value, contentType)
+		created, err := svc.AddSetting(ctx, store, key, label, value, contentType, nil)
 		return settingCreatedMsg{store: store, key: key, setting: created, err: err}
 	}
 }
@@ -321,6 +321,7 @@ func (m Model) handleSettingDeleted(msg settingDeletedMsg) (Model, tea.Cmd) {
 	}
 	m.settings = remaining
 	ui.SetItemsPreserveKey(&m.settingsList, settingsToItems(m.settings), settingItemKey)
+	m.pruneMarks()
 	if m.viewingValue && appconfig.SettingKey(m.currentSetting) == gone {
 		m.closeValue()
 		if m.focus == valuePane {

@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/karlssonsimon/lazyaz/internal/azure/appconfig"
-	"github.com/karlssonsimon/lazyaz/internal/ui"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/charmbracelet/x/ansi"
@@ -134,5 +133,3 @@ func TestActionSettingFromValuePane(t *testing.T) {
 		t.Fatal("stores pane must not offer a setting to edit")
 	}
 }
-
-var _ = ui.FormActionSubmit

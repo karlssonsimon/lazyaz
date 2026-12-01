@@ -1,6 +1,8 @@
 package acapp
 
 import (
+	"fmt"
+
 	"github.com/karlssonsimon/lazyaz/internal/appshell"
 	"github.com/karlssonsimon/lazyaz/internal/ui"
 )
@@ -34,6 +36,15 @@ func (m *Model) restoreCurrentPane() {
 func (m *Model) exitPane() {
 	m.snapshotCurrentPane()
 	m.blurAllFilters()
+	// Leaving the pane ends visual mode the way Esc does: the range
+	// becomes marks. Dropping it silently would lose a selection to a
+	// stray click or Tab.
+	if m.focus == settingsPane && m.visual.Active() {
+		m.commitVisualSelection()
+		m.visual.Stop()
+		m.refreshSelectionDisplay()
+		m.Notify(appshell.LevelInfo, fmt.Sprintf("Visual mode off. %d marked.", m.marked.Len()))
+	}
 }
 
 // transitionTo is the single codepath for focus changes.
@@ -119,7 +130,11 @@ func (m Model) focusedListSettingFilter() bool {
 // IsTextInputActive reports whether the model is accepting free-form
 // text, so the parent suppresses single-key shortcuts.
 func (m Model) IsTextInputActive() bool {
-	return m.inputMode() != ModeNormal
+	switch m.inputMode() {
+	case ModeNormal, ModeVisualLine:
+		return false
+	}
+	return true
 }
 
 // scrollMotion applies a vim scroll motion to the focused list.

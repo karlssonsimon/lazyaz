@@ -24,9 +24,12 @@ const (
 
 // settingDelegate renders a key-value row as the key with the label
 // (and a kind tag for references and flags) aligned in a muted column
-// to the right, cropping long keys so the column stays visible.
+// to the right, cropping long keys so the column stays visible. The
+// row itself is drawn by a mark delegate, so marked and visual rows
+// get their bar.
 type settingDelegate struct {
 	base     list.DefaultDelegate
+	marks    ui.MarkDelegate
 	normal   lipgloss.Style
 	selected lipgloss.Style
 }
@@ -37,6 +40,7 @@ func newSettingDelegate(base list.DefaultDelegate, styles ui.Styles) settingDele
 		Background(base.Styles.SelectedTitle.GetBackground())
 	return settingDelegate{
 		base:     base,
+		marks:    ui.NewMarkDelegate(base, styles, func(it list.Item) (string, bool) { return settingMarkKey(it) }),
 		normal:   lipgloss.NewStyle().Foreground(styles.Muted.GetForeground()),
 		selected: sel,
 	}
@@ -75,12 +79,12 @@ func rowSuffix(s appconfig.Setting) string {
 func (d settingDelegate) Render(w io.Writer, m list.Model, index int, item list.Item) {
 	si, ok := item.(settingItem)
 	if !ok {
-		d.base.Render(w, m, index, item)
+		d.marks.Render(w, m, index, item)
 		return
 	}
 	suffix := rowSuffix(si.setting)
 	if suffix == "" {
-		d.base.Render(w, m, index, item)
+		d.marks.Render(w, m, index, item)
 		return
 	}
 
@@ -92,7 +96,7 @@ func (d settingDelegate) Render(w io.Writer, m list.Model, index int, item list.
 	if rowWidth > 0 && targetCol+colW > rowWidth {
 		avail := rowWidth - suffixGap - colW
 		if avail < minKeyWidth {
-			d.base.Render(w, m, index, item)
+			d.marks.Render(w, m, index, item)
 			return
 		}
 		m.SetWidth(avail) // m is a copy; narrows the title truncation
@@ -100,7 +104,7 @@ func (d settingDelegate) Render(w io.Writer, m list.Model, index int, item list.
 	}
 
 	var buf strings.Builder
-	d.base.Render(&buf, m, index, item)
+	d.marks.Render(&buf, m, index, item)
 	rendered := buf.String()
 	renderedW := lipgloss.Width(rendered)
 	if targetCol < renderedW+1 {

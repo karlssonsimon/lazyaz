@@ -4,10 +4,12 @@
 package appconfig
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -18,6 +20,8 @@ import (
 	"github.com/karlssonsimon/lazyaz/internal/azure"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/streaming"
 	"github.com/Azure/azure-sdk-for-go/sdk/data/azappconfig"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/appconfiguration/armappconfiguration"
 )
@@ -162,7 +166,7 @@ func (s *Service) getClient(endpoint string) (*azappconfig.Client, error) {
 	if c, ok := s.clients[endpoint]; ok {
 		return c, nil
 	}
-	c, err := azappconfig.NewClient(endpoint, s.cred, nil)
+	c, err := azappconfig.NewClient(endpoint, s.cred, clientOptions())
 	if err != nil {
 		return nil, fmt.Errorf("create app configuration client for %s: %w", endpoint, err)
 	}
@@ -215,7 +219,7 @@ func (s *Service) getConnStrClient(ctx context.Context, store Store, readWrite b
 		}
 		return nil, fmt.Errorf("no access key available for %s (local authentication may be disabled)", store.Name)
 	}
-	c, err := azappconfig.NewClientFromConnectionString(connStr, nil)
+	c, err := azappconfig.NewClientFromConnectionString(connStr, clientOptions())
 	if err != nil {
 		return nil, fmt.Errorf("create access key client for %s: %w", store.Name, err)
 	}
@@ -287,6 +291,60 @@ func (s *Service) withFallbackMode(ctx context.Context, store Store, label strin
 	return nil
 }
 
+// A write replaces the whole key-value, and this SDK version's
+// SetSetting and AddSetting send only key, label, value and content
+// type, so a plain write would silently delete a setting's tags.
+// tagsPolicy puts them back: a write that should carry tags passes
+// them through the request context, and the policy adds them to the
+// JSON body. It is a per-call policy, so it runs before the SDK's
+// authentication, which for access keys signs a hash of the body.
+
+type tagsCtxKey struct{}
+
+// withTags marks a write as carrying these tags.
+func withTags(ctx context.Context, tags map[string]string) context.Context {
+	if len(tags) == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, tagsCtxKey{}, tags)
+}
+
+type tagsPolicy struct{}
+
+func (tagsPolicy) Do(req *policy.Request) (*http.Response, error) {
+	raw := req.Raw()
+	tags, ok := raw.Context().Value(tagsCtxKey{}).(map[string]string)
+	if !ok || len(tags) == 0 || raw.Method != http.MethodPut || req.Body() == nil {
+		return req.Next()
+	}
+	body, err := io.ReadAll(req.Body())
+	if err != nil {
+		return nil, fmt.Errorf("read key-value body to add tags: %w", err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return nil, fmt.Errorf("parse key-value body to add tags: %w", err)
+	}
+	doc["tags"] = tags
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return nil, err
+	}
+	if err := req.SetBody(streaming.NopCloser(bytes.NewReader(out)), raw.Header.Get("Content-Type")); err != nil {
+		return nil, err
+	}
+	return req.Next()
+}
+
+// clientOptions is what every data-plane client is built with.
+func clientOptions() *azappconfig.ClientOptions {
+	return &azappconfig.ClientOptions{
+		ClientOptions: azcore.ClientOptions{
+			PerCallPolicies: []policy.Policy{tagsPolicy{}},
+		},
+	}
+}
+
 // IsConflict reports a save rejected because the setting changed since
 // it was read (the ETag no longer matched).
 func IsConflict(err error) bool {
@@ -302,8 +360,9 @@ func IsLocked(err error) bool {
 
 // AddSetting creates a key-value that must not exist yet; an existing
 // key under the same label fails with IsConflict rather than being
-// overwritten. Returns the stored setting.
-func (s *Service) AddSetting(ctx context.Context, store Store, key, label, value, contentType string) (Setting, error) {
+// overwritten. tags may be nil. Returns the stored setting.
+func (s *Service) AddSetting(ctx context.Context, store Store, key, label, value, contentType string, tags map[string]string) (Setting, error) {
+	ctx = withTags(ctx, tags)
 	opts := &azappconfig.AddSettingOptions{}
 	if label != "" {
 		opts.Label = &label
@@ -376,10 +435,12 @@ func ValidateLabel(label string) string {
 }
 
 // SetValue writes a new value for an existing setting, keeping its
-// label and content type. The write is conditional on the ETag the
+// label, content type and tags (setting.Tags is what the stored
+// setting will have). The write is conditional on the ETag the
 // setting was read with, so a concurrent change fails with IsConflict
 // instead of being overwritten. Returns the stored setting.
 func (s *Service) SetValue(ctx context.Context, store Store, setting Setting, value string) (Setting, error) {
+	ctx = withTags(ctx, setting.Tags)
 	opts := &azappconfig.SetSettingOptions{}
 	if setting.Label != "" {
 		opts.Label = &setting.Label

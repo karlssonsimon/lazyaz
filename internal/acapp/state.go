@@ -34,21 +34,28 @@ const (
 type InputMode int
 
 const (
-	ModeNormal      InputMode = iota // Browsing
-	ModeConfirm                      // Save confirmation open
-	ModeForm                         // Edit form open
-	ModeActionMenu                   // Action menu open
-	ModeOverlay                      // Sub/Theme/Help overlay open
-	ModeListFilter                   // Typing a list filter
-	ModeCopyPalette                  // Copy palette overlay open
+	ModeNormal        InputMode = iota // Browsing
+	ModeConfirm                        // Save confirmation open
+	ModeForm                           // Edit/create/options form open
+	ModeActionMenu                     // Action menu open
+	ModePromotePicker                  // Promote target picker open
+	ModePromoteBusy                    // Promote is reading the target; only cancel works
+	ModeOverlay                        // Sub/Theme/Help overlay open
+	ModeListFilter                     // Typing a list filter
+	ModeVisualLine                     // Visual-line selection in the settings list
+	ModeCopyPalette                    // Copy palette overlay open
 )
 
 func (m Model) inputMode() InputMode {
 	switch {
 	case m.confirmModal.Active:
 		return ModeConfirm
-	case m.editForm.Active, m.createForm.Active, m.createFlagForm.Active:
+	case m.editForm.Active, m.createForm.Active, m.createFlagForm.Active, m.promote.form.Active:
 		return ModeForm
+	case m.promote.phase == promotePickSub || m.promote.phase == promotePickStore:
+		return ModePromotePicker
+	case m.promotePlanning():
+		return ModePromoteBusy
 	case m.actionMenu.Active:
 		return ModeActionMenu
 	case m.copyOverlay.Active:
@@ -57,6 +64,8 @@ func (m Model) inputMode() InputMode {
 		return ModeOverlay
 	case m.focusedListSettingFilter():
 		return ModeListFilter
+	case m.visual.Active() && m.focus == settingsPane:
+		return ModeVisualLine
 	default:
 		return ModeNormal
 	}
@@ -68,6 +77,8 @@ func (mode InputMode) String() string {
 		return "FILTER"
 	case ModeForm:
 		return "INPUT"
+	case ModeVisualLine:
+		return "VISUAL"
 	}
 	return "NORMAL"
 }
@@ -104,6 +115,13 @@ type Model struct {
 
 	pendingNav  PendingNav
 	applyingNav bool
+
+	// marked and visual are the selection over the settings list; they
+	// feed the promote action.
+	marked     vim.MarkSet
+	visual     vim.Visual
+	promote    promoteState
+	promoteGen int // stamps each promote flow
 
 	actionMenu     actionMenuState
 	copyOverlay    ui.CopyOverlay
@@ -193,6 +211,7 @@ func NewModelWithKeyMap(svc *appconfig.Service, cfg ui.Config, km keymap.Keymap,
 		storesList:      newList("store", "stores"),
 		settingsList:    newList("setting", "settings"),
 		focus:           storesPane,
+		marked:          vim.NewMarkSet(),
 		cache:           newCache(db),
 		storesHistory:   make(map[string]ui.ListState),
 		settingsHistory: make(map[string]ui.ListState),
@@ -234,7 +253,7 @@ func (m Model) WithNotification(level appshell.NotificationLevel, message string
 func (m *Model) applyScheme(scheme ui.Scheme) {
 	m.SetScheme(scheme)
 	m.Styles.ApplyToLists([]*ui.List{&m.storesList, &m.settingsList}, &m.Spinner)
-	m.settingsList.SetDelegate(newSettingDelegate(m.Styles.Delegate, m.Styles))
+	m.refreshSelectionDisplay()
 	if m.viewingValue {
 		m.setValueContent()
 	}
@@ -269,7 +288,10 @@ func (m Model) HelpSections() []ui.HelpSection {
 		{
 			Title: "Settings",
 			Items: []string{
-				keymap.HelpEntry(km.ActionMenu, "action menu (edit, create, delete, flip a flag, yank, open reference)"),
+				keymap.HelpEntry(km.ActionMenu, "action menu (edit, create, delete, flip a flag, promote, yank, open reference)"),
+				keymap.HelpEntry(km.ToggleMark, "mark / unmark the setting (marks feed promote)"),
+				keymap.HelpEntry(km.ToggleVisualLine, "visual-line selection of a range"),
+				keymap.HelpEntry(km.ExitVisualLine, "exit visual mode / clear marks"),
 				keymap.HelpEntry(km.YankSecret, "yank value to clipboard"),
 				keymap.HelpEntry(km.CopyPalette, "copy palette (key, value, label, endpoint)"),
 				keymap.HelpEntry(km.OpenFocused, "in the value pane: open a Key Vault reference in a Key Vault tab"),

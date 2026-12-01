@@ -114,6 +114,12 @@ func (m Model) View() tea.View {
 	if m.actionMenu.Active {
 		view = m.renderActionMenu(view)
 	}
+	if m.promote.phase == promotePickSub || m.promote.phase == promotePickStore {
+		view = m.renderPromotePicker(view)
+	}
+	if m.promote.form.Active {
+		view = ui.RenderFormOverlay(m.promote.form, m.Cursor, m.Styles, m.Width, m.Height, view)
+	}
 	if m.copyOverlay.Active {
 		view = ui.RenderCopyOverlay(m.copyOverlay, m.Keymap, m.Cursor, m.Styles, m.Width, m.Height, view)
 	}
@@ -244,10 +250,14 @@ func (m Model) columnTitleMeta(pane int) string {
 		if total == 0 {
 			return ""
 		}
+		meta := fmt.Sprintf("%d total", total)
 		if shown := len(m.settingsList.VisibleItems()); shown != total {
-			return fmt.Sprintf("%d / %d", shown, total)
+			meta = fmt.Sprintf("%d / %d", shown, total)
 		}
-		return fmt.Sprintf("%d total", total)
+		if n := m.marked.Len(); n > 0 {
+			meta += fmt.Sprintf(" · %d marked", n)
+		}
+		return meta
 	}
 	return ""
 }

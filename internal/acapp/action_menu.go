@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/karlssonsimon/lazyaz/internal/appshell"
 	"github.com/karlssonsimon/lazyaz/internal/azure/appconfig"
 	"github.com/karlssonsimon/lazyaz/internal/keymap"
 	"github.com/karlssonsimon/lazyaz/internal/ui"
@@ -19,6 +20,7 @@ const (
 	actionCreate
 	actionCreateFlag
 	actionToggleFlag
+	actionPromote
 	actionDelete
 	actionYankValue
 	actionCopyPalette
@@ -112,6 +114,11 @@ func (m Model) buildActions() []action {
 		actions = append(actions, del)
 	}
 	if m.hasStore && m.focus != storesPane {
+		if n := m.marked.Len(); n > 0 {
+			actions = append(actions, action{actionPromote, fmt.Sprintf("Promote %d marked to another store...", n), ""})
+		} else if _, ok := m.actionSetting(); ok {
+			actions = append(actions, action{actionPromote, "Promote this setting to another store...", ""})
+		}
 		actions = append(actions,
 			action{actionCreate, fmt.Sprintf("Create key-value in %s", m.currentStore.Name), ""},
 			action{actionCreateFlag, fmt.Sprintf("Create feature flag in %s", m.currentStore.Name), ""},
@@ -146,6 +153,24 @@ func (m Model) executeAction(act action) (Model, tea.Cmd) {
 		return m.openToggleFlagConfirm()
 	case actionDelete:
 		return m.openDeleteConfirm()
+	case actionPromote:
+		// Marks, when there are any, are the whole set: never the
+		// cursor row instead, which the user did not mark.
+		var sources []appconfig.Setting
+		if m.marked.Len() > 0 {
+			sources = m.markedSettings()
+			if len(sources) != m.marked.Len() {
+				m.Notify(appshell.LevelWarn, fmt.Sprintf("%d of %d marked settings are not in the list right now; refresh and try again", m.marked.Len()-len(sources), m.marked.Len()))
+				return m, nil
+			}
+		} else if s, ok := m.actionSetting(); ok {
+			sources = []appconfig.Setting{s}
+		}
+		if len(sources) == 0 {
+			m.Notify(appshell.LevelInfo, "Nothing to promote")
+			return m, nil
+		}
+		return m.openPromote(sources)
 	case actionYankValue:
 		return m.yankValue()
 	case actionCopyPalette:
