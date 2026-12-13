@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/karlssonsimon/lazyaz/internal/acapp"
 	"github.com/karlssonsimon/lazyaz/internal/activity"
 	"github.com/karlssonsimon/lazyaz/internal/appshell"
@@ -125,10 +125,8 @@ type Model struct {
 	// default credential. A credential refresh rebuilds for the same one.
 	credTenantID string
 
-	// credCache memoizes one tenant-scoped credential per tenant ID for
-	// the process lifetime. Used by CredentialFor (the CredentialResolver
-	// implementation injected into each tab) and by switchTenantCmd so
-	// every code path goes through the same cache.
+	// Tabs share the cache directly so a resolver can't retain an
+	// earlier copy of the entire application and its closed tabs.
 	credCache *credentialCache
 
 	// Self-update, see update.go. version is the running release
@@ -234,15 +232,6 @@ func NewModel(blobSvc *blob.Service, sbSvc *servicebus.Service, kvSvc *keyvault.
 	return m
 }
 
-// CredentialFor implements CredentialResolver — tabs call this through
-// their CredResolver field to get a credential scoped to the active
-// subscription's tenant. Backed by credCache so repeat calls (across
-// tabs and across SetSubscription invocations) reuse the same credential
-// instance.
-func (m *Model) CredentialFor(tenantID string) (azcore.TokenCredential, error) {
-	return m.credCache.For(tenantID)
-}
-
 // notificationCopiedMsg reports the outcome of copying a notification
 // from the history overlay.
 type notificationCopiedMsg struct {
@@ -308,7 +297,10 @@ func (m *Model) closeTab(idx int) {
 	if sb, ok := m.tabs[idx].Model.(sbapp.Model); ok {
 		sb.ReleaseLocksAsync()
 	}
-	m.tabs = append(m.tabs[:idx], m.tabs[idx+1:]...)
+	m.tabs = slices.Delete(m.tabs, idx, idx+1)
+	if idx < m.activeIdx {
+		m.activeIdx--
+	}
 	if m.activeIdx >= len(m.tabs) {
 		m.activeIdx = len(m.tabs) - 1
 	}

@@ -174,7 +174,7 @@ func listTenantsCmd(cred azcore.TokenCredential) tea.Cmd {
 func (m *Model) switchTenantCmd(tenantID string) tea.Cmd {
 	cache := m.credCache
 	return func() tea.Msg {
-		cred, err := cache.For(tenantID)
+		cred, err := cache.CredentialFor(tenantID)
 		return tenantCredentialMsg{tenantID: tenantID, cred: cred, err: err}
 	}
 }
@@ -381,7 +381,7 @@ func (m *Model) handlePostLoginSubs(msg postLoginSubsMsg) (Model, tea.Cmd) {
 func (m *Model) refreshCredentials() tea.Cmd {
 	m.credCache.Reset()
 
-	shared, err := m.credCache.For(m.credTenantID)
+	shared, err := m.credCache.CredentialFor(m.credTenantID)
 	if err != nil {
 		m.notifier.Push(appshell.LevelError, fmt.Sprintf("Failed to refresh credentials: %s", err))
 		return m.maybeStartToastTick()
@@ -407,7 +407,7 @@ func (m *Model) refreshCredentials() tea.Cmd {
 		cred := shared
 		if subTab, ok := m.tabs[i].Model.(subscriptionTab); ok {
 			if sub, has := subTab.CurrentSubscription(); has && sub.TenantID != "" {
-				tenantCred, err := m.credCache.For(sub.TenantID)
+				tenantCred, err := m.credCache.CredentialFor(sub.TenantID)
 				if err != nil {
 					m.notifier.Push(appshell.LevelError, fmt.Sprintf("Failed to refresh credentials: %s", err))
 					continue

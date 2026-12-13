@@ -35,12 +35,12 @@ func newCredentialCache(factory credentialFactory) *credentialCache {
 	}
 }
 
-// For returns the credential for tenantID, creating it on first call.
+// CredentialFor returns the credential for tenantID, creating it on first call.
 // Repeated calls return the same instance. Concurrent cold-cache
 // callers for the same tenant share one factory invocation. Failures
 // are not cached — the entry is evicted so the next call retries the
 // factory instead of replaying a transient error until az login.
-func (c *credentialCache) For(tenantID string) (azcore.TokenCredential, error) {
+func (c *credentialCache) CredentialFor(tenantID string) (azcore.TokenCredential, error) {
 	c.mu.Lock()
 	entry, ok := c.entries[tenantID]
 	if !ok {

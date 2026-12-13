@@ -42,6 +42,7 @@ func (m *Model) recordJump(tabID int, snap jumplist.NavSnapshot) {
 		return
 	}
 	if m.jumpIdx >= 0 && m.jumpIdx < len(m.jumps)-1 {
+		clear(m.jumps[m.jumpIdx+1:])
 		m.jumps = m.jumps[:m.jumpIdx+1]
 	}
 	if m.jumpIdx >= 0 && m.jumpIdx < len(m.jumps) {
@@ -54,6 +55,7 @@ func (m *Model) recordJump(tabID int, snap jumplist.NavSnapshot) {
 	m.jumpIdx = len(m.jumps) - 1
 	if len(m.jumps) > maxJumps {
 		excess := len(m.jumps) - maxJumps
+		clear(m.jumps[:excess])
 		m.jumps = m.jumps[excess:]
 		m.jumpIdx -= excess
 	}
@@ -143,6 +145,7 @@ func (m *Model) cleanupJumpsForTab(tabID int) {
 		}
 		out = append(out, e)
 	}
+	clear(m.jumps[len(out):])
 	m.jumps = out
 	m.jumpIdx -= removedBeforeIdx
 	if m.jumpIdx >= len(m.jumps) {

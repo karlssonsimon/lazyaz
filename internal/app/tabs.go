@@ -114,7 +114,7 @@ func (m *Model) addTab(kind TabKind, preferredSub string) {
 		bm.EmbeddedMode = true
 		bm.Notifier = m.notifier
 		bm.Activities = m.sharedActivities
-		bm.CredResolver = m
+		bm.CredResolver = m.credCache
 		applyInitialSub(&bm)
 		child = bm
 	case TabServiceBus:
@@ -128,7 +128,7 @@ func (m *Model) addTab(kind TabKind, preferredSub string) {
 		sm.EmbeddedMode = true
 		sm.Notifier = m.notifier
 		sm.Activities = m.sharedActivities
-		sm.CredResolver = m
+		sm.CredResolver = m.credCache
 		applyInitialSub(&sm)
 		child = sm
 	case TabKeyVault:
@@ -145,7 +145,7 @@ func (m *Model) addTab(kind TabKind, preferredSub string) {
 		kvm.EmbeddedMode = true
 		kvm.Notifier = m.notifier
 		kvm.Activities = m.sharedActivities
-		kvm.CredResolver = m
+		kvm.CredResolver = m.credCache
 		applyInitialSub(&kvm)
 		child = kvm
 	case TabAppConfig:
@@ -157,7 +157,7 @@ func (m *Model) addTab(kind TabKind, preferredSub string) {
 		am.EmbeddedMode = true
 		am.Notifier = m.notifier
 		am.Activities = m.sharedActivities
-		am.CredResolver = m
+		am.CredResolver = m.credCache
 		applyInitialSub(&am)
 		child = am
 	case TabDashboard:
@@ -171,7 +171,7 @@ func (m *Model) addTab(kind TabKind, preferredSub string) {
 		dm.EmbeddedMode = true
 		dm.Notifier = m.notifier
 		dm.Activities = m.sharedActivities
-		dm.CredResolver = m
+		dm.CredResolver = m.credCache
 		applyInitialSub(&dm)
 		child = dm
 	}

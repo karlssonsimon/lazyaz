@@ -23,11 +23,11 @@ func TestCredentialCache_ForReusesInstance(t *testing.T) {
 		atomic.AddInt32(&calls, 1)
 		return fakeCred{tenant: id}, nil
 	})
-	a, err := c.For("t1")
+	a, err := c.CredentialFor("t1")
 	if err != nil {
 		t.Fatalf("first For: %v", err)
 	}
-	b, err := c.For("t1")
+	b, err := c.CredentialFor("t1")
 	if err != nil {
 		t.Fatalf("second For: %v", err)
 	}
@@ -43,8 +43,8 @@ func TestCredentialCache_ForDifferentTenants(t *testing.T) {
 	c := newCredentialCache(func(id string) (azcore.TokenCredential, error) {
 		return fakeCred{tenant: id}, nil
 	})
-	a, _ := c.For("t1")
-	b, _ := c.For("t2")
+	a, _ := c.CredentialFor("t1")
+	b, _ := c.CredentialFor("t2")
 	if a == b {
 		t.Fatalf("expected distinct instances for different tenants")
 	}
@@ -55,7 +55,7 @@ func TestCredentialCache_FactoryError(t *testing.T) {
 	c := newCredentialCache(func(id string) (azcore.TokenCredential, error) {
 		return nil, wantErr
 	})
-	_, err := c.For("t1")
+	_, err := c.CredentialFor("t1")
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("expected wrapped factory error, got %v", err)
 	}
@@ -67,9 +67,9 @@ func TestCredentialCache_ResetClears(t *testing.T) {
 		atomic.AddInt32(&calls, 1)
 		return fakeCred{tenant: id}, nil
 	})
-	_, _ = c.For("t1")
+	_, _ = c.CredentialFor("t1")
 	c.Reset()
-	_, _ = c.For("t1")
+	_, _ = c.CredentialFor("t1")
 	if atomic.LoadInt32(&calls) != 2 {
 		t.Fatalf("expected factory called twice after Reset, got %d", calls)
 	}
@@ -84,7 +84,7 @@ func TestCredentialCache_ConcurrentColdCacheSingleCreate(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := 0; i < 16; i++ {
 		wg.Add(1)
-		go func() { defer wg.Done(); _, _ = c.For("t1") }()
+		go func() { defer wg.Done(); _, _ = c.CredentialFor("t1") }()
 	}
 	wg.Wait()
 	if atomic.LoadInt32(&calls) != 1 {

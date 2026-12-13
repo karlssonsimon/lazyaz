@@ -149,7 +149,7 @@ func TestNewPerTabServicesCopyCredentialWithoutSharingService(t *testing.T) {
 }
 
 // credResolverField pulls a tab's CredResolver field via reflection so
-// tests can assert the parent injected itself. Returns nil if the field
+// tests can verify every tab shares the same cache. Returns nil if the field
 // is missing or not set.
 func credResolverField(model any) any {
 	field := reflect.ValueOf(model).FieldByName("CredResolver")
@@ -159,52 +159,31 @@ func credResolverField(model any) any {
 	return field.Interface()
 }
 
-func TestAddTabInjectsCredResolverIntoEveryTab(t *testing.T) {
-	m := NewModel(blob.NewService(nil), servicebus.NewService(nil), keyvault.NewService(nil), appconfig.NewService(nil), testConfig(), nil, keymap.Default())
-	m.tabs = nil
-	m.activeIdx = 0
-	m.addTab(TabBlob, "")
-	m.addTab(TabServiceBus, "")
-	m.addTab(TabKeyVault, "")
-	m.addTab(TabDashboard, "")
-
+func TestAddTabSharesCredentialCache(t *testing.T) {
+	m := NewModel(nil, nil, nil, nil, testConfig(), nil, keymap.Default())
+	for _, kind := range []TabKind{TabBlob, TabServiceBus, TabKeyVault, TabAppConfig} {
+		m.addTab(kind, "")
+	}
 	for _, tab := range m.tabs {
-		got := credResolverField(tab.Model)
-		if got == nil {
-			t.Fatalf("%v: CredResolver not set", tab.Kind)
-		}
-		// The parent Model is the only thing injected. Pointer equality
-		// proves it's literally m, not some wrapper or stale copy.
-		resolver, ok := got.(*Model)
-		if !ok {
-			t.Fatalf("%v: CredResolver = %T, want *Model", tab.Kind, got)
-		}
-		if resolver != &m {
-			t.Fatalf("%v: CredResolver points at %p, want parent %p", tab.Kind, resolver, &m)
+		if got := credResolverField(tab.Model); got != m.credCache {
+			t.Fatalf("%v: expected shared credential cache, got %T", tab.Kind, got)
 		}
 	}
 }
 
-func TestCredentialForReturnsSameInstancePerTenant(t *testing.T) {
+func TestClosingBackgroundTabReleasesModelAndPreservesFocus(t *testing.T) {
 	m := NewModel(nil, nil, nil, nil, testConfig(), nil, keymap.Default())
-	// Swap in a deterministic factory so the test doesn't touch azidentity.
-	m.credCache = newCredentialCache(func(id string) (azcore.TokenCredential, error) {
-		return testCredential{id: id}, nil
-	})
-	a, err := m.CredentialFor("t1")
-	if err != nil {
-		t.Fatalf("first call: %v", err)
+	m.addTab(TabBlob, "")
+	m.addTab(TabKeyVault, "")
+	m.activeIdx = 1
+	activeID := m.tabs[1].ID
+	m.closeTab(0)
+	if m.tabs[m.activeIdx].ID != activeID {
+		t.Fatal("closing earlier tab moved focus")
 	}
-	b, err := m.CredentialFor("t1")
-	if err != nil {
-		t.Fatalf("second call: %v", err)
-	}
-	if a != b {
-		t.Fatalf("same tenant returned different credentials: %#v vs %#v", a, b)
-	}
-	c, _ := m.CredentialFor("t2")
-	if a == c {
-		t.Fatalf("different tenants returned the same credential")
+	m.closeTab(1)
+	if m.tabs[:cap(m.tabs)][1].Model != nil {
+		t.Fatal("backing array retained a closed tab")
 	}
 }
 

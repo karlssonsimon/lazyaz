@@ -52,6 +52,7 @@ func (p *commandPalette) open(commands []command) {
 
 func (p *commandPalette) close() {
 	p.active = false
+	p.commands = nil
 	p.query = ""
 	p.queryCaret = 0
 	p.cursor = 0

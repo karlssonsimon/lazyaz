@@ -47,7 +47,7 @@ const (
 // are reused each time the overlay opens instead of being rebuilt.
 func defaultPIMTenants(creds *credentialCache) func(context.Context) ([]azure.Tenant, error) {
 	return func(ctx context.Context) ([]azure.Tenant, error) {
-		cred, err := creds.For("")
+		cred, err := creds.CredentialFor("")
 		if err != nil {
 			return nil, err
 		}
@@ -142,7 +142,7 @@ func (m *Model) pimListSubActiveCmd(gen int, tenantID, scope string) tea.Cmd {
 	svc, creds := m.pimSvc, m.credCache
 	return func() tea.Msg {
 		msg := pimSubActiveLoadedMsg{gen: gen}
-		cred, err := creds.For(tenantID)
+		cred, err := creds.CredentialFor(tenantID)
 		if err != nil {
 			msg.err = err
 			return msg
@@ -189,7 +189,7 @@ func (m *Model) pimListEligibleCmd(gen int, tenant azure.Tenant) tea.Cmd {
 	svc, creds := m.pimSvc, m.credCache
 	return func() tea.Msg {
 		msg := pimRolesLoadedMsg{gen: gen, tenantName: pim.TenantName(tenant)}
-		cred, err := creds.For(tenant.ID)
+		cred, err := creds.CredentialFor(tenant.ID)
 		if err != nil {
 			msg.err = err
 			return msg
@@ -207,7 +207,7 @@ func (m *Model) pimListActiveCmd(gen int, tenant azure.Tenant) tea.Cmd {
 	svc, creds := m.pimSvc, m.credCache
 	return func() tea.Msg {
 		msg := pimActiveLoadedMsg{gen: gen, tenantID: tenant.ID, tenantName: pim.TenantName(tenant)}
-		cred, err := creds.For(tenant.ID)
+		cred, err := creds.CredentialFor(tenant.ID)
 		if err != nil {
 			msg.err = err
 			return msg
@@ -297,7 +297,7 @@ func (m *Model) pimMaxDurationCmd(gen int, role pim.Role) tea.Cmd {
 	svc, creds := m.pimSvc, m.credCache
 	return func() tea.Msg {
 		msg := pimPolicyLoadedMsg{gen: gen, key: role.Key()}
-		cred, err := creds.For(role.TenantID)
+		cred, err := creds.CredentialFor(role.TenantID)
 		if err != nil {
 			msg.err = err
 			return msg
@@ -374,7 +374,7 @@ func (m *Model) pimActivateCmd(role pim.Role, reason string, d time.Duration, sp
 	svc, creds := m.pimSvc, m.credCache
 	return func() tea.Msg {
 		msg := pimActivatedMsg{role: role, duration: d, spinnerID: spinnerID}
-		cred, err := creds.For(role.TenantID)
+		cred, err := creds.CredentialFor(role.TenantID)
 		if err != nil {
 			msg.err = err
 			return msg

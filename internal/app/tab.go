@@ -165,51 +165,34 @@ func (b *sharedBrokers) resetAll() {
 	b.acSettings.Reset()
 }
 
-func newSharedBrokers(db *cache.DB) sharedBrokers {
-	if db != nil {
-		return sharedBrokers{
-			subscriptions: cache.NewBroker(cache.NewStore[azure.Subscription](db, "subscriptions"), azure.SubscriptionKey),
-
-			blobAccounts:   cache.NewBroker(cache.NewStore[blob.Account](db, "blob_accounts"), blob.AccountKey),
-			blobContainers: cache.NewBroker(cache.NewStore[blob.ContainerInfo](db, "blob_containers"), blob.ContainerKey),
-			blobs:          cache.NewBroker(cache.NewStore[blob.BlobEntry](db, "blobs"), blob.BlobEntryKey),
-
-			sbNamespaces: cache.NewBroker(cache.NewStore[servicebus.Namespace](db, "sb_namespaces"), servicebus.NamespaceKey),
-			sbEntities:   cache.NewBroker(cache.NewStore[servicebus.Entity](db, "sb_entities"), servicebus.EntityKey),
-			sbTopicSubs:  cache.NewBroker(cache.NewStore[servicebus.TopicSubscription](db, "sb_topic_subs"), servicebus.TopicSubscriptionKey),
-
-			kvVaults:       cache.NewBroker(cache.NewStore[keyvault.Vault](db, "kv_vaults"), keyvault.VaultKey),
-			kvSecrets:      cache.NewBroker(cache.NewStore[keyvault.Secret](db, "kv_secrets"), keyvault.SecretKey),
-			kvVersions:     cache.NewBroker(cache.NewStore[keyvault.SecretVersion](db, "kv_secret_versions"), keyvault.VersionKey),
-			kvCerts:        cache.NewBroker(cache.NewStore[keyvault.Certificate](db, "kv_certs"), keyvault.CertificateKey),
-			kvCertVersions: cache.NewBroker(cache.NewStore[keyvault.CertificateVersion](db, "kv_cert_versions"), keyvault.CertificateVersionKey),
-			kvKeys:         cache.NewBroker(cache.NewStore[keyvault.Key](db, "kv_keys"), keyvault.KvKeyKey),
-			kvKeyVersions:  cache.NewBroker(cache.NewStore[keyvault.KeyVersion](db, "kv_key_versions"), keyvault.KeyVersionKey),
-
-			acStores:   cache.NewBroker(cache.NewStore[appconfig.Store](db, "ac_stores"), appconfig.StoreKey),
-			acSettings: cache.NewBroker(cache.NewStore[appconfig.Setting](db, "ac_settings"), appconfig.SettingKey),
-		}
+func sharedBroker[T any](db *cache.DB, table string, key func(T) string) *cache.Broker[T] {
+	if db == nil {
+		return cache.NewBroker(cache.NewMap[T](), key)
 	}
+	return cache.NewBroker(cache.NewStore[T](db, table), key)
+}
+
+func newSharedBrokers(db *cache.DB) sharedBrokers {
 	return sharedBrokers{
-		subscriptions: cache.NewBroker(cache.NewMap[azure.Subscription](), azure.SubscriptionKey),
+		subscriptions: sharedBroker(db, "subscriptions", azure.SubscriptionKey),
 
-		blobAccounts:   cache.NewBroker(cache.NewMap[blob.Account](), blob.AccountKey),
-		blobContainers: cache.NewBroker(cache.NewMap[blob.ContainerInfo](), blob.ContainerKey),
-		blobs:          cache.NewBroker(cache.NewMap[blob.BlobEntry](), blob.BlobEntryKey),
+		blobAccounts:   sharedBroker(db, "blob_accounts", blob.AccountKey),
+		blobContainers: sharedBroker(db, "blob_containers", blob.ContainerKey),
+		blobs:          sharedBroker(db, "blobs", blob.BlobEntryKey),
 
-		sbNamespaces: cache.NewBroker(cache.NewMap[servicebus.Namespace](), servicebus.NamespaceKey),
-		sbEntities:   cache.NewBroker(cache.NewMap[servicebus.Entity](), servicebus.EntityKey),
-		sbTopicSubs:  cache.NewBroker(cache.NewMap[servicebus.TopicSubscription](), servicebus.TopicSubscriptionKey),
+		sbNamespaces: sharedBroker(db, "sb_namespaces", servicebus.NamespaceKey),
+		sbEntities:   sharedBroker(db, "sb_entities", servicebus.EntityKey),
+		sbTopicSubs:  sharedBroker(db, "sb_topic_subs", servicebus.TopicSubscriptionKey),
 
-		kvVaults:       cache.NewBroker(cache.NewMap[keyvault.Vault](), keyvault.VaultKey),
-		kvSecrets:      cache.NewBroker(cache.NewMap[keyvault.Secret](), keyvault.SecretKey),
-		kvVersions:     cache.NewBroker(cache.NewMap[keyvault.SecretVersion](), keyvault.VersionKey),
-		kvCerts:        cache.NewBroker(cache.NewMap[keyvault.Certificate](), keyvault.CertificateKey),
-		kvCertVersions: cache.NewBroker(cache.NewMap[keyvault.CertificateVersion](), keyvault.CertificateVersionKey),
-		kvKeys:         cache.NewBroker(cache.NewMap[keyvault.Key](), keyvault.KvKeyKey),
-		kvKeyVersions:  cache.NewBroker(cache.NewMap[keyvault.KeyVersion](), keyvault.KeyVersionKey),
+		kvVaults:       sharedBroker(db, "kv_vaults", keyvault.VaultKey),
+		kvSecrets:      sharedBroker(db, "kv_secrets", keyvault.SecretKey),
+		kvVersions:     sharedBroker(db, "kv_secret_versions", keyvault.VersionKey),
+		kvCerts:        sharedBroker(db, "kv_certs", keyvault.CertificateKey),
+		kvCertVersions: sharedBroker(db, "kv_cert_versions", keyvault.CertificateVersionKey),
+		kvKeys:         sharedBroker(db, "kv_keys", keyvault.KvKeyKey),
+		kvKeyVersions:  sharedBroker(db, "kv_key_versions", keyvault.KeyVersionKey),
 
-		acStores:   cache.NewBroker(cache.NewMap[appconfig.Store](), appconfig.StoreKey),
-		acSettings: cache.NewBroker(cache.NewMap[appconfig.Setting](), appconfig.SettingKey),
+		acStores:   sharedBroker(db, "ac_stores", appconfig.StoreKey),
+		acSettings: sharedBroker(db, "ac_settings", appconfig.SettingKey),
 	}
 }
