@@ -131,9 +131,9 @@ func requeueAllDLQCmd(reg *activity.Registry, svc *servicebus.Service, ns servic
 		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 		defer cancel()
 
-		a := startTransfer(reg, "Requeue "+ns.Name+"/"+entityName)
-		total, err := svc.ResendAllFromSource(ctx, ns, entityName, subName, true, false, ns, entityName, count, a.progress)
-		a.finish(err)
+		a := activity.StartTransfer(reg, activity.KindServiceBus, "Requeue "+ns.Name+"/"+entityName, nil)
+		total, err := svc.ResendAllFromSource(ctx, ns, entityName, subName, true, false, ns, entityName, count, a.Progress)
+		a.Finish(err)
 		return dlqRequeueAllMsg{requeued: total, err: err}
 	}
 }
@@ -164,9 +164,9 @@ func moveAllCmd(reg *activity.Registry, svc *servicebus.Service, sourceNS servic
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 
-		a := startTransfer(reg, "Move "+sourceNS.Name+"/"+entityName+" → "+targetNS.Name+"/"+targetEntity)
-		total, err := svc.ResendAllFromSource(ctx, sourceNS, entityName, subName, deadLetter, sessions, targetNS, targetEntity, count, a.progress)
-		a.finish(err)
+		a := activity.StartTransfer(reg, activity.KindServiceBus, "Move "+sourceNS.Name+"/"+entityName+" → "+targetNS.Name+"/"+targetEntity, nil)
+		total, err := svc.ResendAllFromSource(ctx, sourceNS, entityName, subName, deadLetter, sessions, targetNS, targetEntity, count, a.Progress)
+		a.Finish(err)
 		return moveAllDoneMsg{moved: total, deadLetter: deadLetter, err: err}
 	}
 }

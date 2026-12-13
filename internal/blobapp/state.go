@@ -316,6 +316,7 @@ type blobContentClipboardMsg struct {
 }
 
 type blobsDownloadedMsg struct {
+	spinnerID       int
 	destinationRoot string
 	total           int
 	downloaded      int

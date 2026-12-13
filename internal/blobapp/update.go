@@ -1,6 +1,8 @@
 package blobapp
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -395,19 +397,25 @@ func (m Model) blobsPaneTitle() string {
 }
 
 func (m Model) handleBlobsDownloaded(msg blobsDownloadedMsg) (Model, tea.Cmd) {
-	m.ClearLoading()
+	if msg.spinnerID == m.LoadingSpinnerID {
+		m.ClearLoading()
+	}
+	if errors.Is(msg.err, context.Canceled) {
+		m.ResolveSpinner(msg.spinnerID, appshell.LevelWarn, fmt.Sprintf("Cancelled after downloading %d/%d blobs to %s", msg.downloaded, msg.total, msg.destinationRoot))
+		return m, nil
+	}
 	if msg.err != nil {
-		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelError, fmt.Sprintf("Failed to download blobs: %s", msg.err.Error()))
+		m.ResolveSpinner(msg.spinnerID, appshell.LevelError, fmt.Sprintf("Downloaded %d/%d blobs to %s before error: %s", msg.downloaded, msg.total, msg.destinationRoot, msg.err.Error()))
 		return m, nil
 	}
 
 	if msg.failed > 0 {
-		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelWarn, fmt.Sprintf("Downloaded %d/%d blobs to %s — failures: %s",
+		m.ResolveSpinner(msg.spinnerID, appshell.LevelWarn, fmt.Sprintf("Downloaded %d/%d blobs to %s — failures: %s",
 			msg.downloaded, msg.total, msg.destinationRoot, strings.Join(msg.failures, " | ")))
 		return m, nil
 	}
 
-	m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelSuccess, fmt.Sprintf("Downloaded %d blob(s) to %s", msg.downloaded, msg.destinationRoot))
+	m.ResolveSpinner(msg.spinnerID, appshell.LevelSuccess, fmt.Sprintf("Downloaded %d blob(s) to %s", msg.downloaded, msg.destinationRoot))
 	return m, nil
 }
 

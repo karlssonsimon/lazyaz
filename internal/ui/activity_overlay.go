@@ -635,7 +635,7 @@ func buildDetailItems(r ActivityRow) []OverlayItem {
 			rows = append(rows, OverlayItem{Label: "error: " + s.Err.Error()})
 		}
 
-	case activity.KindFetch, activity.KindServiceBus:
+	case activity.KindFetch, activity.KindServiceBus, activity.KindDownload:
 		elapsed := time.Since(s.StartedAt)
 		if !s.FinishedAt.IsZero() {
 			elapsed = s.FinishedAt.Sub(s.StartedAt)

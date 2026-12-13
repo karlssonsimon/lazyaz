@@ -362,7 +362,7 @@ func (s *Service) listBlobsFlatWithClient(ctx context.Context, serviceClient *se
 	return nil
 }
 
-func (s *Service) DownloadBlobs(ctx context.Context, account Account, containerName string, blobNames []string, destinationRoot string) ([]BlobDownloadResult, error) {
+func (s *Service) DownloadBlobs(ctx context.Context, account Account, containerName string, blobNames []string, destinationRoot string, onDownloaded func()) ([]BlobDownloadResult, error) {
 	if strings.TrimSpace(containerName) == "" {
 		return nil, fmt.Errorf("container name is required")
 	}
@@ -406,6 +406,9 @@ func (s *Service) DownloadBlobs(ctx context.Context, account Account, containerN
 			return struct{}{}, s.downloadBlobWithClient(ctx, c, containerName, blobName, dir, destinationPath)
 		})
 
+		if downloadErr == nil {
+			onDownloaded()
+		}
 		results = append(results, BlobDownloadResult{
 			BlobName:    blobName,
 			Destination: filepath.Join(root, destinationPath),
@@ -413,7 +416,7 @@ func (s *Service) DownloadBlobs(ctx context.Context, account Account, containerN
 		})
 	}
 
-	return results, nil
+	return results, ctx.Err()
 }
 
 func (s *Service) downloadBlobWithClient(ctx context.Context, serviceClient *service.Client, containerName, blobName string, root *os.Root, path string) error {

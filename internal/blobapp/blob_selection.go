@@ -410,5 +410,5 @@ func (m Model) startDownloadBlobs(blobNames []string) (Model, tea.Cmd) {
 	}
 	destinationRoot := filepath.Join(m.downloadDir, m.currentAccount.Name, m.containerName)
 	m.StartLoading(blobsPane, fmt.Sprintf("Downloading %d blob(s) to %s", len(blobNames), destinationRoot))
-	return m, tea.Batch(m.Spinner.Tick, downloadBlobsCmd(m.service, m.currentAccount, m.containerName, blobNames, destinationRoot))
+	return m, tea.Batch(m.Spinner.Tick, downloadBlobsCmd(m.Activities, m.LoadingSpinnerID, m.service, m.currentAccount, m.containerName, blobNames, destinationRoot))
 }

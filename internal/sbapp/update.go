@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/karlssonsimon/lazyaz/internal/activity"
 	"github.com/karlssonsimon/lazyaz/internal/appshell"
 	"github.com/karlssonsimon/lazyaz/internal/azure/servicebus"
 	"github.com/karlssonsimon/lazyaz/internal/keymap"
@@ -523,7 +524,7 @@ func (m *Model) removeLockedMessage(messageKey string) {
 
 func (m Model) handleDLQRequeueAll(msg dlqRequeueAllMsg) (Model, tea.Cmd) {
 	m.ClearLoading()
-	if errors.Is(msg.err, errStopped) {
+	if errors.Is(msg.err, activity.ErrStopped) {
 		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelWarn, fmt.Sprintf("Stopped after requeuing %d messages", msg.requeued))
 	} else if msg.err != nil {
 		partial := ""
@@ -547,7 +548,7 @@ func (m Model) handleMoveAllDone(msg moveAllDoneMsg) (Model, tea.Cmd) {
 	if msg.deadLetter {
 		kind = "DLQ"
 	}
-	if errors.Is(msg.err, errStopped) {
+	if errors.Is(msg.err, activity.ErrStopped) {
 		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelWarn, fmt.Sprintf("Stopped after moving %d messages", msg.moved))
 	} else if msg.err != nil {
 		partial := ""

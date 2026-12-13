@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/karlssonsimon/lazyaz/internal/activity"
 	"github.com/karlssonsimon/lazyaz/internal/azure/blob"
 	"github.com/karlssonsimon/lazyaz/internal/cache"
 
@@ -134,21 +135,19 @@ func downloadBlobToClipboardCmd(svc *blob.Service, account blob.Account, contain
 	}
 }
 
-func downloadBlobsCmd(svc *blob.Service, account blob.Account, containerName string, blobNames []string, destinationRoot string) tea.Cmd {
+func downloadBlobsCmd(reg *activity.Registry, spinnerID int, svc *blob.Service, account blob.Account, containerName string, blobNames []string, destinationRoot string) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
 
-		results, err := svc.DownloadBlobs(ctx, account, containerName, blobNames, destinationRoot)
+		a := activity.StartTransfer(reg, activity.KindDownload, fmt.Sprintf("Download %d to %s", len(blobNames), destinationRoot), cancel)
+		results, err := svc.DownloadBlobs(ctx, account, containerName, blobNames, destinationRoot, func() { a.Progress(1) })
 		msg := blobsDownloadedMsg{
+			spinnerID:       spinnerID,
 			destinationRoot: destinationRoot,
 			total:           len(blobNames),
 			err:             err,
 		}
-		if err != nil {
-			return msg
-		}
-
 		for _, result := range results {
 			if result.Err != nil {
 				msg.failed++
@@ -160,6 +159,10 @@ func downloadBlobsCmd(svc *blob.Service, account blob.Account, containerName str
 			msg.downloaded++
 		}
 
+		if err == nil && msg.failed > 0 {
+			err = fmt.Errorf("%d failed: %s", msg.failed, msg.failures[0])
+		}
+		a.Finish(err)
 		if msg.failed > 3 {
 			msg.failures = append(msg.failures, fmt.Sprintf("... and %d more", msg.failed-3))
 		}
