@@ -41,8 +41,9 @@ func (m Model) selectSubscription(sub azure.Subscription) (Model, tea.Cmd) {
 		m.storesHistory[m.CurrentSub.ID] = ui.SnapshotListState(&m.storesList, storeItemKey)
 	}
 
-	m.CurrentSub = sub
-	m.HasSubscription = true
+	if !m.UseSubscription(sub, m.SetCredential) {
+		return m, nil
+	}
 	m.hasStore = false
 	m.currentStore = appconfig.Store{}
 	m.closeValue()

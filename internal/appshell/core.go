@@ -1,5 +1,5 @@
-// Package appshell provides the UI scaffolding shared by the three Azure
-// explorer apps (blobapp, sbapp, kvapp): subscription picker, theme/help
+// Package appshell provides the UI scaffolding shared by the Azure
+// explorers: subscription picker, theme/help
 // overlays, loading spinner state, and the plumbing that ties them into
 // Bubble Tea's update/view cycle.
 //
@@ -10,6 +10,8 @@ package appshell
 
 import (
 	"time"
+
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 
 	"github.com/karlssonsimon/lazyaz/internal/activity"
 	"github.com/karlssonsimon/lazyaz/internal/azure"
@@ -25,6 +27,11 @@ import (
 // across package boundaries — this is not an invitation for outside packages
 // to mutate them directly.
 type Model struct {
+	// Standalone connections keep their own credentials.
+	CredResolver interface {
+		CredentialFor(tenantID string) (azcore.TokenCredential, error)
+	}
+
 	// Spinner is the shared loading spinner. Apps render its frames via
 	// ui.SpinnerFrameAt(time.Since(LoadingStartedAt)) — the spinner
 	// model carries no UI itself.

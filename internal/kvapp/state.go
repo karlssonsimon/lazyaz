@@ -219,14 +219,6 @@ type Model struct {
 	clickTracker ui.ClickTracker
 	paneWidths   [4]int // vlt, kind, items, ver — set by resize
 	paneHeight   int
-
-	// CredResolver, when set, supplies a credential for the active
-	// subscription's tenant. The parent injects this; standalone
-	// (non-embedded) usage leaves it nil and falls back to the service's
-	// existing credential.
-	CredResolver interface {
-		CredentialFor(tenantID string) (azcore.TokenCredential, error)
-	}
 }
 
 type vaultsLoadedMsg struct {
@@ -404,6 +396,7 @@ func NewModelWithCache(svc *keyvault.Service, cfg ui.Config, stores KVStores, km
 }
 
 func (m *Model) SetCredential(cred azcore.TokenCredential) {
+	m.clearReveals()
 	if m.service != nil {
 		m.service.SetCredential(cred)
 	}
@@ -490,13 +483,8 @@ func (m Model) HelpSections() []ui.HelpSection {
 // model and before Init() issues the first fetch, so the user sees
 // cached vaults instantly while the network call runs in the background.
 func (m *Model) SetSubscription(sub azure.Subscription) {
-	m.Model.SetSubscription(sub)
-	if m.service != nil && m.CredResolver != nil && sub.TenantID != "" {
-		if cred, err := m.CredResolver.CredentialFor(sub.TenantID); err == nil {
-			m.service.SetCredential(cred)
-		} else {
-			m.Notify(appshell.LevelError, fmt.Sprintf("Credential for tenant %s: %s", sub.TenantID, err.Error()))
-		}
+	if !m.UseSubscription(sub, m.SetCredential) {
+		return
 	}
 	if cached, ok := m.cache.vaults.Get(sub.ID); ok {
 		m.vaults = cached
@@ -516,6 +504,7 @@ func (m Model) WithSubscriptions(subs []azure.Subscription) tea.Model {
 }
 
 func (m Model) WithoutSubscription(subs []azure.Subscription) tea.Model {
+	m.clearReveals()
 	m.HasSubscription = false
 	m.CurrentSub = azure.Subscription{}
 	m.Subscriptions = subs

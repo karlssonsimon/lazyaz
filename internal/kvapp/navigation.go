@@ -52,8 +52,9 @@ func (m Model) selectSubscription(sub azure.Subscription) (Model, tea.Cmd) {
 		m.vaultsHistory[m.CurrentSub.ID] = ui.SnapshotListState(&m.vaultsList, vaultItemKey)
 	}
 
-	m.CurrentSub = sub
-	m.HasSubscription = true
+	if !m.UseSubscription(sub, m.SetCredential) {
+		return m, nil
+	}
 	m.hasVault = false
 	m.hasSecret = false
 	m.hasCert = false

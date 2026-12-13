@@ -57,6 +57,9 @@ func (m *Model) ApplyNav(snap jumplist.NavSnapshot) tea.Cmd {
 		for _, sub := range m.Subscriptions {
 			if sub.ID == s.subscriptionID {
 				m.SetSubscription(sub)
+				if m.SubOverlay.Active {
+					return nil
+				}
 				*m, cmd = m.refreshAll()
 				break
 			}

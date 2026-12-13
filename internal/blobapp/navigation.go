@@ -34,6 +34,9 @@ func (m Model) selectSubscription(sub azure.Subscription) (Model, tea.Cmd) {
 		m.accountsHistory[m.CurrentSub.ID] = ui.SnapshotListState(&m.accountsList, accountItemKey)
 	}
 
+	if !m.UseSubscription(sub, m.SetCredential) {
+		return m, nil
+	}
 	// Cancel any in-flight upload before tearing down per-subscription
 	// state. Otherwise the upload keeps writing blobs against the
 	// outgoing tenant's credential and the activity registry surfaces
@@ -48,8 +51,6 @@ func (m Model) selectSubscription(sub azure.Subscription) (Model, tea.Cmd) {
 	}
 	m.uploadProgress = nil
 
-	m.CurrentSub = sub
-	m.HasSubscription = true
 	m.hasAccount = false
 	m.hasContainer = false
 	m.currentAccount = blob.Account{}

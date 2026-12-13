@@ -621,3 +621,26 @@ func TestPaletteHintsFollowKeymap(t *testing.T) {
 		t.Errorf("found %d of %d expected commands", seen, len(want))
 	}
 }
+
+func TestPickerRejectsUnavailableTenantAcrossExplorers(t *testing.T) {
+	sub := azure.Subscription{ID: "new-sub", Name: "New", TenantID: "new-tenant"}
+	for _, kind := range []TabKind{TabBlob, TabServiceBus, TabKeyVault, TabAppConfig, TabDashboard} {
+		t.Run(kind.String(), func(t *testing.T) {
+			m := NewModel(nil, nil, nil, nil, testConfig(), nil, keymap.Default())
+			var requested string
+			m.credCache = newCredentialCache(func(tenant string) (azcore.TokenCredential, error) {
+				requested = tenant
+				return nil, errors.New("credential unavailable")
+			})
+			m.addTab(kind, "")
+			child := m.tabs[m.activeIdx].Model.(subscriptionTab).WithSubscriptions([]azure.Subscription{sub})
+			updated, _ := child.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+			if requested != sub.TenantID {
+				t.Fatalf("resolved %q, want %q", requested, sub.TenantID)
+			}
+			if got, ok := updated.(subscriptionTab).CurrentSubscription(); ok {
+				t.Fatalf("selected %#v after credential failure", got)
+			}
+		})
+	}
+}

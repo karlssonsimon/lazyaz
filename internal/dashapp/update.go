@@ -136,6 +136,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m Model) handleSubscriptionsLoaded(msg appshell.SubscriptionsLoadedMsg) (tea.Model, tea.Cmd) {
 	m.Subscriptions = msg.Subscriptions
+	if m.SubOverlay.Active {
+		m.SubOverlay.Refilter(m.Subscriptions)
+	}
 	if msg.Err != nil {
 		m.ClearLoading()
 		m.LastErr = msg.Err.Error()
@@ -263,6 +266,9 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if res := m.HandleOverlayKeys(key); res.Handled {
 		if res.SelectSub != nil {
 			m.SetSubscription(*res.SelectSub)
+			if m.SubOverlay.Active {
+				return m, nil
+			}
 			return m.refreshAll()
 		}
 		return m, nil

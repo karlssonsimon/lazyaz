@@ -123,7 +123,7 @@ func (m *Model) ApplyNav(snap jumplist.NavSnapshot) tea.Cmd {
 				if cmd != nil {
 					cmds = append(cmds, cmd)
 				}
-				found = true
+				found = m.HasSubscription && m.CurrentSub.ID == sub.ID
 				break
 			}
 		}

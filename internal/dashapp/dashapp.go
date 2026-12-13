@@ -5,8 +5,6 @@
 package dashapp
 
 import (
-	"fmt"
-
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/karlssonsimon/lazyaz/internal/appshell"
 	"github.com/karlssonsimon/lazyaz/internal/azure"
@@ -101,14 +99,6 @@ type Model struct {
 	// IsTextInputActive returns true so the parent stays out of
 	// the way.
 	filterInputActive bool
-
-	// CredResolver, when set, supplies a credential for the active
-	// subscription's tenant. The parent injects this; standalone
-	// (non-embedded) usage leaves it nil and falls back to the service's
-	// existing credential.
-	CredResolver interface {
-		CredentialFor(tenantID string) (azcore.TokenCredential, error)
-	}
 }
 
 // NewModelWithCache constructs a dashboard model wired to shared caches.
@@ -160,13 +150,8 @@ func (m Model) WithNotification(level appshell.NotificationLevel, message string
 // dashboard renders so an already-warmed cache (e.g. from sbapp on the
 // same subscription) lights up instantly instead of flashing placeholders.
 func (m *Model) SetSubscription(sub azure.Subscription) {
-	m.Model.SetSubscription(sub)
-	if m.service != nil && m.CredResolver != nil && sub.TenantID != "" {
-		if cred, err := m.CredResolver.CredentialFor(sub.TenantID); err == nil {
-			m.service.SetCredential(cred)
-		} else {
-			m.Notify(appshell.LevelError, fmt.Sprintf("Credential for tenant %s: %s", sub.TenantID, err.Error()))
-		}
+	if !m.UseSubscription(sub, m.SetCredential) {
+		return
 	}
 	m.namespaces = nil
 	m.entitiesByNS = make(map[string][]servicebus.Entity)

@@ -264,7 +264,9 @@ func (m *Model) openSBTabWithNav(sub azure.Subscription, nav sbapp.PendingNav) (
 		// requested sub even if it isn't in the cached subscriptions
 		// list yet (preferredSub-based deferred apply wouldn't fire).
 		sm.SetSubscription(sub)
-		ffCmd = sm.SetPendingNav(nav)
+		if sm.HasSubscription && sm.CurrentSub.ID == sub.ID {
+			ffCmd = sm.SetPendingNav(nav)
+		}
 		tab.Model = sm
 	}
 	initCmd := wrapCmd(tab.ID, tab.Model.Init())
@@ -290,7 +292,9 @@ func (m *Model) openKeyVaultTabWithNav(sub azure.Subscription, nav kvapp.Pending
 	var ffCmd tea.Cmd
 	if km, ok := tab.Model.(kvapp.Model); ok {
 		km.SetSubscription(sub)
-		ffCmd = km.SetPendingNav(nav)
+		if km.HasSubscription && km.CurrentSub.ID == sub.ID {
+			ffCmd = km.SetPendingNav(nav)
+		}
 		tab.Model = km
 	}
 	initCmd := wrapCmd(tab.ID, tab.Model.Init())
@@ -338,7 +342,9 @@ func (m *Model) openBlobTabWithNav(sub azure.Subscription, nav blobapp.PendingNa
 	var ffCmd tea.Cmd
 	if bm, ok := tab.Model.(blobapp.Model); ok {
 		bm.SetSubscription(sub)
-		ffCmd = bm.SetPendingNav(nav)
+		if bm.HasSubscription && bm.CurrentSub.ID == sub.ID {
+			ffCmd = bm.SetPendingNav(nav)
+		}
 		tab.Model = bm
 	}
 	initCmd := wrapCmd(tab.ID, tab.Model.Init())

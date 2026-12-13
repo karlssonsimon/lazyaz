@@ -83,8 +83,9 @@ func (m Model) selectSubscription(sub azure.Subscription) (Model, tea.Cmd) {
 		m.namespacesHistory[m.CurrentSub.ID] = ui.SnapshotListState(&m.namespacesList, namespaceItemKey)
 	}
 
-	m.CurrentSub = sub
-	m.HasSubscription = true
+	if !m.UseSubscription(sub, m.SetCredential) {
+		return m, nil
+	}
 	m.hasNamespace = false
 	m.currentNS = servicebus.Namespace{}
 	m.clearPeekState()

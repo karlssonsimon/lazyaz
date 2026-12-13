@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/karlssonsimon/lazyaz/internal/azure"
 	"github.com/karlssonsimon/lazyaz/internal/cache"
 
@@ -41,6 +42,25 @@ type SubscriptionsLoadedMsg struct {
 // CurrentSubscription returns the active subscription and whether one is set.
 func (m Model) CurrentSubscription() (azure.Subscription, bool) {
 	return m.CurrentSub, m.HasSubscription
+}
+
+// UseSubscription resolves the tenant before changing any visible scope.
+// A failed switch leaves the previous service and subscription together.
+func (m *Model) UseSubscription(sub azure.Subscription, setCredential func(azcore.TokenCredential)) bool {
+	if m.CredResolver != nil && sub.TenantID != "" {
+		cred, err := m.CredResolver.CredentialFor(sub.TenantID)
+		if err != nil {
+			m.SubOverlay.Open()
+			m.Notify(LevelError, fmt.Sprintf("Cannot switch to %s: %s", sub.Name, err))
+			return false
+		}
+		setCredential(cred)
+	}
+	if m.Loading {
+		m.DismissSpinner(m.LoadingSpinnerID)
+	}
+	m.SetSubscription(sub)
+	return true
 }
 
 // SetSubscription sets the active subscription without triggering navigation.
@@ -94,19 +114,15 @@ func (m *Model) TryApplyPreferredSubscription() (azure.Subscription, bool) {
 // sync, and on the final page caches the list in the broker and resolves
 // the loading spinner.
 //
-// When the final page lands and a preferred subscription matches, it is
-// returned with selectPreferred=true instead — the caller must run its own
-// selectSubscription, then ClearLoading and resolve the spinner with the
-// returned status on the post-selection model (selection is app-specific,
-// so the shared code can't finish the spinner here).
+// Resolve this fetch before selection starts a new resource spinner.
 func (m *Model) HandleSubscriptionsLoaded(
 	msg SubscriptionsLoadedMsg,
 	broker *cache.Broker[azure.Subscription],
-) (matched azure.Subscription, status string, selectPreferred bool, cmd tea.Cmd) {
+) (matched azure.Subscription, selectPreferred bool, cmd tea.Cmd) {
 	if msg.Err != nil {
 		m.ClearLoading()
 		m.ResolveSpinner(m.LoadingSpinnerID, LevelError, fmt.Sprintf("Failed to load subscriptions: %s", msg.Err.Error()))
-		return azure.Subscription{}, "", false, nil
+		return azure.Subscription{}, false, nil
 	}
 
 	m.Subscriptions = msg.Subscriptions
@@ -118,24 +134,19 @@ func (m *Model) HandleSubscriptionsLoaded(
 
 	if msg.Done {
 		broker.Set(m.Tenant, msg.Subscriptions)
-		status = fmt.Sprintf("Loaded %d subscriptions in %s", len(msg.Subscriptions), time.Since(m.LoadingStartedAt).Round(time.Millisecond))
+		m.ClearLoading()
+		status := fmt.Sprintf("Loaded %d subscriptions in %s", len(msg.Subscriptions), time.Since(m.LoadingStartedAt).Round(time.Millisecond))
+		m.ResolveSpinner(m.LoadingSpinnerID, LevelSuccess, status)
 		if !m.HasSubscription {
 			if sub, ok := m.TryApplyPreferredSubscription(); ok {
-				// The constructor opened the picker overlay; selectSubscription
-				// drives navigation but doesn't dismiss it (the interactive
-				// path is dismissed inside the overlay's HandleKey). Close
-				// it here so the data loading behind it actually shows.
-				m.SubOverlay.Close()
-				return sub, status, true, nil
+				return sub, true, nil
 			}
 			m.SubOverlay.Open()
 		}
-		m.ClearLoading()
-		m.ResolveSpinner(m.LoadingSpinnerID, LevelSuccess, status)
-		return azure.Subscription{}, "", false, nil
+		return azure.Subscription{}, false, nil
 	}
 
-	return azure.Subscription{}, "", false, msg.Next
+	return azure.Subscription{}, false, msg.Next
 }
 
 // HydrateSubscriptionsFromCache populates Subscriptions from the given broker

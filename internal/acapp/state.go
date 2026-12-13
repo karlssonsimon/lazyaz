@@ -139,12 +139,6 @@ type Model struct {
 	clickTracker ui.ClickTracker
 	paneWidths   [3]int
 	paneHeight   int
-
-	// CredResolver, when set, supplies a credential for the active
-	// subscription's tenant. The parent injects it.
-	CredResolver interface {
-		CredentialFor(tenantID string) (azcore.TokenCredential, error)
-	}
 }
 
 type storesLoadedMsg struct {
@@ -315,13 +309,8 @@ func (m Model) HelpSections() []ui.HelpSection {
 // SetSubscription overrides the embedded appshell method to also
 // hydrate stores from cache.
 func (m *Model) SetSubscription(sub azure.Subscription) {
-	m.Model.SetSubscription(sub)
-	if m.service != nil && m.CredResolver != nil && sub.TenantID != "" {
-		if cred, err := m.CredResolver.CredentialFor(sub.TenantID); err == nil {
-			m.service.SetCredential(cred)
-		} else {
-			m.Notify(appshell.LevelError, fmt.Sprintf("Credential for tenant %s: %s", sub.TenantID, err.Error()))
-		}
+	if !m.UseSubscription(sub, m.SetCredential) {
+		return
 	}
 	if cached, ok := m.cache.stores.Get(sub.ID); ok {
 		m.stores = cached

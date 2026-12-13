@@ -189,14 +189,11 @@ type clipboardMsg struct {
 }
 
 func (m Model) handleSubscriptionsLoaded(msg appshell.SubscriptionsLoadedMsg) (Model, tea.Cmd) {
-	matched, status, selectPreferred, cmd := m.Model.HandleSubscriptionsLoaded(msg, m.cache.subscriptions)
+	matched, selectPreferred, cmd := m.Model.HandleSubscriptionsLoaded(msg, m.cache.subscriptions)
 	if !selectPreferred {
 		return m, cmd
 	}
-	next, selectCmd := m.selectSubscription(matched)
-	next.ClearLoading()
-	next.ResolveSpinner(next.LoadingSpinnerID, appshell.LevelSuccess, status)
-	return next, selectCmd
+	return m.selectSubscription(matched)
 }
 
 func (m Model) handleNamespacesLoaded(msg namespacesLoadedMsg) (Model, tea.Cmd) {
