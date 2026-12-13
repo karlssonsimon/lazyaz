@@ -57,7 +57,7 @@ for the current view.
 ## What it does
 
 **Blob Storage** — Browse containers, navigate virtual folders, preview files
-with syntax highlighting, multi-select and download in bulk.
+with syntax highlighting, upload files, and download selections in bulk.
 
 **Service Bus** — Peek active and dead-letter queues, requeue or move DLQ
 messages, inspect topics and subscriptions.
@@ -66,7 +66,7 @@ messages, inspect topics and subscriptions.
 values to clipboard.
 
 **App Configuration** — Browse stores and key-values by label, view JSON and
-feature flags, and jump from a Key Vault reference to the secret.
+feature flags, promote settings across stores, and jump from a Key Vault reference to the secret.
 
 **PIM** — Activate your eligible Azure roles from a global overlay: search
 across all your tenants, give a reason and a duration, and get on with it.
@@ -90,6 +90,8 @@ All of them run side by side in tabs with per-tab subscription selection.
 | `Ctrl+P` | Command palette |
 | `P` | Activate a PIM role |
 | `Ctrl+T` | New tab |
+| `Alt+1`–`Alt+9` | Jump to tab |
+| `F` | Activity and cancellation |
 
 ## Configuration
 
