@@ -42,12 +42,12 @@ right and the previous pane becomes the parent column on the left.
 | `Ctrl+F` | Filter focused pane |
 | `PgDown` / `PgUp` | Half-page scroll |
 | `a` | Action menu |
-| `Ctrl+I` | Inspect panel |
+| `Alt+I` | Inspect panel |
 | `Ctrl+S` | Switch subscription |
 | `Ctrl+R` | Reload subscriptions |
 | `F5` | Refresh current scope |
 | `Ctrl+T` | Theme picker |
-| `Ctrl+N` | Notifications history |
+| `Alt+N` | Notifications history |
 | `Ctrl+G` | Activity overlay |
 | `F1` | Help |
 | `Ctrl+Q` / `Ctrl+C` | Quit |
@@ -67,8 +67,9 @@ before stopping.
 
 ## Tabs
 
-Run Blob Storage, Service Bus, and Key Vault side by side. Each tab has its
-own subscription context.
+Each tab has its own subscription. When several tabs show the same service,
+the tab bar includes subscription names if space allows. The command palette
+also lists subscriptions, even in narrow terminals.
 
 <Tabs syncKey="keymap">
 <TabItem label="Vim (default)">
@@ -78,7 +79,7 @@ own subscription context.
 | `Ctrl+W` | Close tab |
 | `L` | Next tab |
 | `H` | Previous tab |
-| `1`–`9` | Jump to tab |
+| `Alt+1`–`Alt+9` | Jump to tab |
 | `Ctrl+P` | Command palette |
 </TabItem>
 <TabItem label="Standard">
@@ -150,7 +151,8 @@ so `Ctrl+O` puts the cursor back exactly where you left.
 | Key | Action |
 |---|---|
 | `Ctrl+O` | Jump back to the previous position |
-| `Ctrl+I` / `Ctrl+N` / `Ctrl+]` | Jump forward |
+| `Ctrl+]` | Jump forward |
+| `Ctrl+I` / `Ctrl+N` | Jump forward (Vim only) |
 
 Jumps cross tab boundaries — pressing `Ctrl+O` can return you to a different
 tab you had open (including the dashboard, which restores the focused
@@ -158,5 +160,4 @@ widget). Making a new jump while walked back abandons the forward history,
 exactly like vim. The list holds up to 100 entries and is deduplicated so
 rapid back-and-forth doesn't bloat it.
 
-Some terminal + multiplexer combinations can't distinguish `Ctrl+I` from `Tab`,
-which is why `Ctrl+N` and `Ctrl+]` are also bound to jump forward.
+If your terminal sends `Tab` for `Ctrl+I`, use `Ctrl+]` to jump forward.

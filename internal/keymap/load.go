@@ -18,7 +18,7 @@ type keymapFile struct {
 }
 
 // Load reads the active keymap from the config directory. Stock keymaps are
-// copied to configDir/keymaps/ if missing. The active keymap name is read
+// refreshed in configDir/keymaps/ on startup. The active keymap name is read
 // from configDir/config.json (field "keymap", default "default"). Any
 // bindings present in the keymap file override the defaults; omitted actions
 // keep their default bindings. Inline "bindings" in config.json are applied

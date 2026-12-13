@@ -69,9 +69,8 @@ Switch themes at runtime with `T`.
 
 Keybinding files live in `~/.config/lazyaz/keymaps/` as JSON files. The
 stock keymaps (`default.json`, vim-style navigation, and `standard.json`)
-are copied there only when missing — unlike themes, they are never
-overwritten, so you can edit them directly and your changes survive
-restarts.
+are overwritten at startup. Keep your changes in `config.json` or a
+separately named keymap file.
 
 To switch to a different keymap, set `keymap` in `config.json`:
 
@@ -79,8 +78,8 @@ To switch to a different keymap, set `keymap` in `config.json`:
 { "keymap": "standard" }
 ```
 
-To override individual bindings, edit the file or create a new one. Each key
-in the JSON maps an action name to an array of key strings:
+For a custom keymap, save a file such as `keymaps/custom.json` and set
+`"keymap": "custom"` in `config.json`. Each action maps to an array of keys.
 
 ```json
 {

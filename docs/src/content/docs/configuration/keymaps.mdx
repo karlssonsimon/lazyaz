@@ -3,7 +3,9 @@ title: "Keymaps - Full Keybinding Reference (Vim & Standard)"
 description: "Complete keybinding reference for lazyaz — vim-style and standard keymaps for navigation, Blob Storage, Service Bus, Key Vault, tabs, and overlays. Fully customizable via JSON."
 ---
 
-import { Tabs, TabItem } from '@astrojs/starlight/components';
+import { Code, Tabs, TabItem } from '@astrojs/starlight/components';
+import vimKeymap from '../../../../../internal/keymap/keymaps/default.json?raw';
+import standardKeymap from '../../../../../internal/keymap/keymaps/standard.json?raw';
 
 lazyaz ships with two keymaps. Set `keymap` in your `config.json` to switch:
 
@@ -60,10 +62,10 @@ lazyaz ships with two keymaps. Set `keymap` in your `config.json` to switch:
 | Reload subscriptions | `Ctrl+R` |
 | Switch subscription | `Ctrl+S` |
 | Action menu | `a` |
-| Inspect panel | `Ctrl+I` |
+| Inspect panel | `Alt+I` |
 | Theme picker | `Ctrl+T` |
 | Help | `F1` |
-| Notifications | `Ctrl+N` |
+| Notifications | `Alt+N` |
 | Activity | `Ctrl+G` |
 | Copy palette | `Y` |
 </TabItem>
@@ -79,7 +81,7 @@ lazyaz ships with two keymaps. Set `keymap` in your `config.json` to switch:
 | Close tab | `Ctrl+W` |
 | Next tab | `L` |
 | Previous tab | `H` |
-| Jump to tab | `1`–`9` |
+| Jump to tab | `Alt+1`–`Alt+9` |
 | Command palette | `Ctrl+P` |
 | Activate PIM role | `P` |
 </TabItem>
@@ -115,13 +117,13 @@ lazyaz ships with two keymaps. Set `keymap` in your `config.json` to switch:
 | Action | Keys |
 |---|---|
 | Toggle load-all | `Ctrl+A` |
-| Sort blobs | `Ctrl+O` |
+| Sort blobs | `Alt+O` |
 | Toggle mark | `Space` |
 | Visual-line mode | `Shift+Down` / `Shift+Up` |
 | Exit visual mode | `Esc` |
 | Swap visual anchor | `o` |
 | Download selection | `Ctrl+D` |
-| Yank blob content | `Ctrl+C` |
+| Yank blob content | `Alt+C` |
 </TabItem>
 </Tabs>
 
@@ -179,7 +181,7 @@ hotkeys. The shortcuts below are the ones with a direct binding.
 | Swap visual anchor | `o` |
 | Sort entities (entities pane) | `Ctrl+L` |
 | Requeue received DLQ message(s) | `Ctrl+R` (in the DLQ messages pane; reloads subscriptions elsewhere) |
-| Yank message body | `Ctrl+C` |
+| Yank message body | `Alt+C` |
 | Close message preview | `Left` / `Backspace` / `Esc` |
 </TabItem>
 </Tabs>
@@ -206,7 +208,7 @@ after either peeking or receiving-with-lock. Destructive DLQ operations
 <TabItem label="Standard">
 | Action | Keys |
 |---|---|
-| Yank secret value | `Ctrl+C` |
+| Yank secret value | `Alt+C` |
 | Toggle on-screen reveal | `Alt+R` |
 | Paste secrets from clipboard | `Ctrl+V` |
 | Toggle mark (secrets) | `Space` |
@@ -254,12 +256,12 @@ delete from the action menu.
 
 ## Jump list
 
-Cross-tab navigation history (vim-style). Same in both keymaps:
+Cross-tab navigation history works in both keymaps.
 
 | Action | Keys |
 |---|---|
 | Jump back | `Ctrl+O` |
-| Jump forward | `Ctrl+I` / `Ctrl+N` / `Ctrl+]` |
+| Jump forward | `Ctrl+]` in both keymaps, also `Ctrl+I` / `Ctrl+N` in Vim |
 
 ## Overlay navigation
 
@@ -281,181 +283,15 @@ switches between eligible roles and the roles active now, in both keymaps.
 
 The complete keymap files shipped with lazyaz. Copy one as a starting point for your own.
 
-The stock files (`default.json`, `standard.json`) are copied to
-`~/.config/lazyaz/keymaps/` only when missing — they are never regenerated
-or overwritten, so edits you make to them survive restarts.
+lazyaz refreshes `default.json` and `standard.json` in
+`~/.config/lazyaz/keymaps/` at startup. Save custom bindings in
+`config.json` or [use a separate keymap file](/lazyaz/configuration/overview/#keybindings).
 
 <Tabs syncKey="keymap">
 <TabItem label="Vim (default)">
-```json
-// ~/.config/lazyaz/keymaps/default.json
-{
-  "name": "Default (Vim)",
-  "bindings": {
-    "quit": ["ctrl+c", "q"],
-    "cancel": ["esc", "ctrl+c"],
-    "cursor_up": ["k", "up"],
-    "cursor_down": ["j", "down"],
-    "half_page_down": ["ctrl+d", "pgdown"],
-    "half_page_up": ["ctrl+u", "pgup"],
-    "next_focus": ["tab"],
-    "previous_focus": ["shift+tab"],
-    "reload_subscriptions": ["d"],
-    "refresh_scope": ["r"],
-    "filter_input": ["/"],
-    "open_focused": ["enter"],
-    "open_focused_alt": ["l", "right"],
-    "navigate_left": ["h", "left"],
-    "backspace_up": ["backspace"],
-    "subscription_picker": ["S"],
-    "toggle_theme_picker": ["T"],
-    "pim_overlay": ["P"],
-    "pim_toggle_active": ["ctrl+a"],
-    "toggle_help": ["?", "f1"],
-    "toggle_notifications": ["N"],
-    "toggle_activity": ["F"],
-    "copy_palette": ["Y"],
-    "theme_up": ["up", "ctrl+k"],
-    "theme_down": ["down", "ctrl+j"],
-    "theme_apply": ["enter"],
-    "theme_cancel": ["esc", "ctrl+c"],
-    "new_tab": ["ctrl+t"],
-    "close_tab": ["ctrl+w"],
-    "next_tab": ["L"],
-    "prev_tab": ["H"],
-    "command_palette": ["ctrl+p"],
-    "jump_1": ["1"],
-    "jump_2": ["2"],
-    "jump_3": ["3"],
-    "jump_4": ["4"],
-    "jump_5": ["5"],
-    "jump_6": ["6"],
-    "jump_7": ["7"],
-    "jump_8": ["8"],
-    "jump_9": ["9"],
-    "action_menu": ["a"],
-    "toggle_load_all": ["A"],
-    "toggle_mark": ["space", " "],
-    "toggle_visual_line": ["v", "V"],
-    "exit_visual_line": ["esc"],
-    "visual_swap_anchor": ["o"],
-    "download_selection": ["D"],
-    "sort_blobs": ["s"],
-    "blob_visual_move": ["up", "down", "j", "k", "pgup", "pgdown", "home", "end", "g", "G"],
-    "yank_blob_content": ["y"],
-    "preview_back": ["h", "left", "esc", "backspace"],
-    "preview_next_focus": ["tab"],
-    "preview_previous_focus": ["shift+tab"],
-    "preview_down": ["j", "down"],
-    "preview_up": ["k", "up"],
-    "jump_bottom": ["G", "end"],
-    "jump_top_prefix": ["g", "home"],
-    "requeue_dlq": ["R"],
-    "yank_message_body": ["y"],
-    "toggle_dlq_filter": ["s"],
-    "message_back": ["h", "left", "backspace", "esc"],
-    "yank_secret": ["y"],
-    "reveal_secret": ["R"],
-    "paste_secrets": ["p"],
-    "inspect": ["K"],
-    "widget_left": ["ctrl+h", "alt+h"],
-    "widget_down": ["ctrl+j", "alt+j"],
-    "widget_up": ["ctrl+k", "alt+k"],
-    "widget_right": ["ctrl+l", "alt+l"],
-    "widget_scroll_up": ["k", "up"],
-    "widget_scroll_down": ["j", "down"],
-    "widget_scroll_top": ["g"],
-    "widget_scroll_bottom": ["G", "end"],
-    "jump_back": ["ctrl+o"],
-    "jump_forward": ["ctrl+i", "ctrl+n", "ctrl+]"]
-  }
-}
-```
+<Code code={vimKeymap} lang="json" title="default.json" />
 </TabItem>
 <TabItem label="Standard">
-```json
-// ~/.config/lazyaz/keymaps/standard.json
-{
-  "name": "Standard",
-  "bindings": {
-    "quit": ["ctrl+c", "ctrl+q"],
-    "cancel": ["esc"],
-    "cursor_up": ["up"],
-    "cursor_down": ["down"],
-    "half_page_down": ["pgdown"],
-    "half_page_up": ["pgup"],
-    "next_focus": ["tab"],
-    "previous_focus": ["shift+tab"],
-    "reload_subscriptions": ["ctrl+r"],
-    "refresh_scope": ["f5"],
-    "filter_input": ["ctrl+f"],
-    "open_focused": ["enter"],
-    "open_focused_alt": ["right"],
-    "navigate_left": ["left"],
-    "backspace_up": ["backspace"],
-    "subscription_picker": ["ctrl+s"],
-    "toggle_theme_picker": ["ctrl+t"],
-    "pim_overlay": ["ctrl+e"],
-    "pim_toggle_active": ["ctrl+a"],
-    "toggle_help": ["f1"],
-    "toggle_notifications": ["ctrl+n"],
-    "toggle_activity": ["ctrl+g"],
-    "copy_palette": ["Y"],
-    "theme_up": ["up"],
-    "theme_down": ["down"],
-    "theme_apply": ["enter"],
-    "theme_cancel": ["esc"],
-    "new_tab": ["ctrl+n"],
-    "close_tab": ["ctrl+w"],
-    "next_tab": ["ctrl+pgdown"],
-    "prev_tab": ["ctrl+pgup"],
-    "command_palette": ["ctrl+p"],
-    "jump_1": ["alt+1"],
-    "jump_2": ["alt+2"],
-    "jump_3": ["alt+3"],
-    "jump_4": ["alt+4"],
-    "jump_5": ["alt+5"],
-    "jump_6": ["alt+6"],
-    "jump_7": ["alt+7"],
-    "jump_8": ["alt+8"],
-    "jump_9": ["alt+9"],
-    "action_menu": ["a"],
-    "toggle_load_all": ["ctrl+a"],
-    "toggle_mark": ["space", " "],
-    "toggle_visual_line": ["shift+down", "shift+up"],
-    "exit_visual_line": ["esc"],
-    "visual_swap_anchor": ["o"],
-    "download_selection": ["ctrl+d"],
-    "sort_blobs": ["ctrl+o"],
-    "blob_visual_move": ["up", "down", "pgup", "pgdown", "home", "end"],
-    "yank_blob_content": ["ctrl+c"],
-    "preview_back": ["left", "esc", "backspace"],
-    "preview_next_focus": ["tab"],
-    "preview_previous_focus": ["shift+tab"],
-    "preview_down": ["down"],
-    "preview_up": ["up"],
-    "jump_bottom": ["end"],
-    "jump_top_prefix": ["home"],
-    "requeue_dlq": ["ctrl+r"],
-    "yank_message_body": ["ctrl+c"],
-    "toggle_dlq_filter": ["ctrl+l"],
-    "message_back": ["left", "backspace", "esc"],
-    "yank_secret": ["ctrl+c"],
-    "reveal_secret": ["alt+r"],
-    "paste_secrets": ["ctrl+v"],
-    "inspect": ["ctrl+i"],
-    "widget_left": ["alt+left", "alt+h"],
-    "widget_down": ["alt+down", "alt+j"],
-    "widget_up": ["alt+up", "alt+k"],
-    "widget_right": ["alt+right", "alt+l"],
-    "widget_scroll_up": ["up", "k"],
-    "widget_scroll_down": ["down", "j"],
-    "widget_scroll_top": ["home", "g"],
-    "widget_scroll_bottom": ["end", "G"],
-    "jump_back": ["ctrl+o"],
-    "jump_forward": ["ctrl+i", "ctrl+n", "ctrl+]"]
-  }
-}
-```
+<Code code={standardKeymap} lang="json" title="standard.json" />
 </TabItem>
 </Tabs>

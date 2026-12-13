@@ -449,3 +449,25 @@ func TestStockKeymapsBindPIMToggleActiveToCtrlA(t *testing.T) {
 		}
 	}
 }
+
+func TestStandardGlobalKeysDoNotShadowExplorerActions(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"keymap":"standard"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	km := Load(dir)
+	seen := map[string]bool{}
+	for _, binding := range []Binding{km.NewTab, km.ToggleNotifications, km.JumpForward, km.JumpBack, km.Quit, km.Inspect, km.SortBlobs, km.NextFocus} {
+		for _, k := range binding.Keys {
+			if seen[k] {
+				t.Errorf("duplicate shortcut %s", k)
+			}
+			seen[k] = true
+		}
+	}
+	for _, binding := range []Binding{km.YankBlobContent, km.YankMessageBody, km.YankSecret} {
+		if len(binding.Keys) == 0 || seen[binding.Keys[0]] {
+			t.Errorf("unreachable copy shortcut %s", binding.Label())
+		}
+	}
+}
