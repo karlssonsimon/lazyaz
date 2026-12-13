@@ -20,10 +20,11 @@ package cache
 // O(N) per full stream). Without the index, Apply is O(N) per item and
 // streaming a 100k-item resource locks the UI for minutes.
 type FetchSession[T any] struct {
-	items []T
-	index map[string]int // key → position in items (first occurrence)
-	seen  map[string]struct{}
-	keyOf func(T) string
+	items      []T
+	index      map[string]int // key → position in items (first occurrence)
+	seen       []bool         // Only seed rows can disappear during a refresh.
+	duplicates []int          // seed rows sharing an earlier key
+	keyOf      func(T) string
 }
 
 // NewFetchSession seeds a session with the currently displayed items.
@@ -33,6 +34,7 @@ func NewFetchSession[T any](current []T, keyOf func(T) string) *FetchSession[T] 
 	items := make([]T, len(current))
 	copy(items, current)
 	index := make(map[string]int, len(current))
+	var duplicates []int
 	for i, item := range items {
 		k := keyOf(item)
 		if _, exists := index[k]; !exists {
@@ -40,13 +42,16 @@ func NewFetchSession[T any](current []T, keyOf func(T) string) *FetchSession[T] 
 			// the seed contains duplicate keys, updates land on the first
 			// occurrence.
 			index[k] = i
+		} else {
+			duplicates = append(duplicates, i)
 		}
 	}
 	return &FetchSession[T]{
-		items: items,
-		index: index,
-		seen:  make(map[string]struct{}, len(current)),
-		keyOf: keyOf,
+		items:      items,
+		index:      index,
+		seen:       make([]bool, len(current)),
+		duplicates: duplicates,
+		keyOf:      keyOf,
 	}
 }
 
@@ -68,9 +73,11 @@ func (s *FetchSession[T]) Items() []T { return s.items }
 func (s *FetchSession[T]) Apply(page []T) {
 	for _, item := range page {
 		k := s.keyOf(item)
-		s.seen[k] = struct{}{}
 		if i, ok := s.index[k]; ok {
 			s.items[i] = item
+			if i < len(s.seen) {
+				s.seen[i] = true
+			}
 			continue
 		}
 		s.index[k] = len(s.items)
@@ -84,11 +91,25 @@ func (s *FetchSession[T]) Apply(page []T) {
 // Finalize on an error path — keep the accumulated state so the user
 // still sees what the fetch did manage to return.
 func (s *FetchSession[T]) Finalize() []T {
-	out := make([]T, 0, len(s.items))
-	for _, item := range s.items {
-		if _, ok := s.seen[s.keyOf(item)]; ok {
-			out = append(out, item)
+	// Duplicate seed rows share the first occurrence's visibility.
+	for _, i := range s.duplicates {
+		s.seen[i] = s.seen[s.index[s.keyOf(s.items[i])]]
+	}
+	// The session owns this slice. Compact it only when a seed row
+	// disappeared and release references to the removed tail.
+	write := 0
+	for i, seen := range s.seen {
+		if seen {
+			if write != i {
+				s.items[write] = s.items[i]
+			}
+			write++
 		}
 	}
-	return out
+	if write < len(s.seen) {
+		write += copy(s.items[write:], s.items[len(s.seen):])
+		clear(s.items[write:])
+		s.items = s.items[:write]
+	}
+	return s.items
 }

@@ -206,3 +206,32 @@ func TestFetchSession_LargeStreamCompletesQuickly(t *testing.T) {
 	}
 	t.Logf("streamed %d items in %d pages in %s", totalItems, totalItems/pageSize, elapsed)
 }
+
+func BenchmarkRefresh100k(b *testing.B) {
+	current := make([]item, 100_000)
+	for i := range current {
+		current[i] = item{ID: strconv.Itoa(i)}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		session := NewFetchSession(current, itemKey)
+		for i := 0; i < len(current); i += 1000 {
+			session.Apply(current[i : i+1000])
+		}
+		session.Finalize()
+	}
+}
+
+func TestRefreshCompactsSeedAndKeepsNewRows(t *testing.T) {
+	seed := []item{{ID: "gone"}, {ID: "keep"}, {ID: "keep", Value: 9}, {ID: "gone"}}
+	session := NewFetchSession(seed, itemKey)
+	session.Apply([]item{{ID: "keep", Value: 1}, {ID: "new"}})
+	session.Apply([]item{{ID: "new", Value: 2}})
+	want := []item{{ID: "keep", Value: 1}, {ID: "keep", Value: 9}, {ID: "new", Value: 2}}
+	if got := session.Finalize(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	if seed[0].ID != "gone" {
+		t.Fatal("modified original cache slice")
+	}
+}
