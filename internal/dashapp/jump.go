@@ -52,6 +52,19 @@ func (m *Model) ApplyNav(snap jumplist.NavSnapshot) tea.Cmd {
 	if !ok {
 		return nil
 	}
+	var cmd tea.Cmd
+	if s.subscriptionID != m.CurrentSub.ID {
+		for _, sub := range m.Subscriptions {
+			if sub.ID == s.subscriptionID {
+				m.SetSubscription(sub)
+				*m, cmd = m.refreshAll()
+				break
+			}
+		}
+		if s.subscriptionID != m.CurrentSub.ID {
+			return nil
+		}
+	}
 	for i, w := range m.widgets {
 		if w.Title() == s.widgetTitle {
 			m.focusedIdx = i
@@ -61,7 +74,7 @@ func (m *Model) ApplyNav(snap jumplist.NavSnapshot) tea.Cmd {
 			break
 		}
 	}
-	return nil
+	return cmd
 }
 
 func (m Model) WithAppliedNav(snap jumplist.NavSnapshot) (tea.Model, tea.Cmd) {

@@ -50,15 +50,11 @@ type Model struct {
 	// convention as entitiesByNS.
 	topicSubsByKey map[string][]servicebus.TopicSubscription
 
-	// pendingFetches tracks in-flight per-namespace entity fetches so
-	// the UI can show an aggregate "loading" indicator.
-	pendingFetches int
-
-	// refreshInFlight counts the fetches fired by refreshAll that
-	// haven't yet delivered a done (or error) page. A refresh is
-	// blocked while this is non-zero so spamming the refresh key
-	// doesn't pile up redundant broker subscribers.
+	// A refresh covers the namespace list and every entity request it
+	// starts. Results from older subscriptions must not finish this one.
+	refreshID       uint64
 	refreshInFlight int
+	requested       map[string]bool
 
 	// widgets is the dashboard's registered widget set, in display
 	// order. Index doubles as focus index and offset slot.
@@ -175,7 +171,9 @@ func (m *Model) SetSubscription(sub azure.Subscription) {
 	m.namespaces = nil
 	m.entitiesByNS = make(map[string][]servicebus.Entity)
 	m.topicSubsByKey = make(map[string][]servicebus.TopicSubscription)
-	m.pendingFetches = 0
+	m.refreshID++
+	m.refreshInFlight = 0
+	m.requested = nil
 	m.hydrateFromCache(sub)
 }
 
@@ -190,6 +188,8 @@ func (m Model) WithSubscriptions(subs []azure.Subscription) tea.Model {
 }
 
 func (m Model) WithoutSubscription(subs []azure.Subscription) tea.Model {
+	m.refreshID++
+	m.refreshInFlight = 0
 	m.HasSubscription = false
 	m.CurrentSub = azure.Subscription{}
 	m.Subscriptions = subs

@@ -1,6 +1,7 @@
 package dashapp
 
 import (
+	"slices"
 	"time"
 
 	"github.com/karlssonsimon/lazyaz/internal/appshell"
@@ -24,6 +25,7 @@ const dashboardRefreshInterval = 30 * time.Second
 // scheduleRefreshTick; the handler re-schedules itself so the chain
 // runs as long as the dashboard tab is alive.
 type refreshTickMsg struct{}
+type initialRefreshMsg struct{}
 
 func scheduleRefreshTick() tea.Cmd {
 	return tea.Tick(dashboardRefreshInterval, func(time.Time) tea.Msg {
@@ -37,24 +39,9 @@ func (m Model) Init() tea.Cmd {
 		cmds = append(cmds, appshell.FetchSubscriptionsCmd(m.service, m.stores.Subscriptions, m.Tenant, m.Subscriptions))
 	}
 	if m.HasSubscription {
-		cmds = append(cmds, m.kickoffFetches()...)
+		cmds = append(cmds, func() tea.Msg { return initialRefreshMsg{} })
 	}
 	return tea.Batch(cmds...)
-}
-
-// kickoffFetches fans out fetches that populate the widgets: namespaces
-// for the current subscription, then entities per namespace (scheduled
-// once the namespace list arrives). topic subscriptions are fetched
-// lazily once entities reveal which namespaces contain topics.
-func (m *Model) kickoffFetches() []tea.Cmd {
-	cmds := []tea.Cmd{
-		fetchNamespacesCmd(m.service, m.stores.Namespaces, m.CurrentSub.ID, m.namespaces),
-	}
-	for _, ns := range m.namespaces {
-		cmds = append(cmds, fetchEntitiesCmd(m.service, m.stores.Entities, m.CurrentSub.ID, ns))
-		m.pendingFetches++
-	}
-	return cmds
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -102,6 +89,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case entitiesLoadedMsg:
 		return m.handleEntitiesLoaded(msg)
 
+	case initialRefreshMsg:
+		return m.refreshAll()
 	case refreshTickMsg:
 		// refreshCounts uses Azure Monitor — one call per namespace
 		// gets fresh active/DLQ counts for all entities. Structure
@@ -161,13 +150,13 @@ func (m Model) handleSubscriptionsLoaded(msg appshell.SubscriptionsLoadedMsg) (t
 	// Try to apply a preferred subscription now that the list is known.
 	if sub, ok := m.TryApplyPreferredSubscription(); ok {
 		m.SetSubscription(sub)
-		return m, tea.Batch(m.kickoffFetches()...)
+		return m.refreshAll()
 	}
 	return m, nil
 }
 
 func (m Model) handleNamespacesLoaded(msg namespacesLoadedMsg) (tea.Model, tea.Cmd) {
-	if msg.subscriptionID != m.CurrentSub.ID {
+	if msg.refreshID != m.refreshID {
 		// Stale result from a previous subscription — ignore and stop
 		// pumping the dead stream.
 		return m, nil
@@ -196,25 +185,23 @@ func (m Model) handleNamespacesLoaded(msg namespacesLoadedMsg) (tea.Model, tea.C
 	// haven't already started or finished.
 	var cmds []tea.Cmd
 	for _, ns := range m.namespaces {
-		if _, have := m.entitiesByNS[ns.Name]; have {
+		if m.requested[ns.Name] {
 			continue
 		}
-		cmds = append(cmds, fetchEntitiesCmd(m.service, m.stores.Entities, m.CurrentSub.ID, ns))
-		m.pendingFetches++
+		cmds = append(cmds, m.requestEntities(ns))
 	}
 	return m, tea.Batch(cmds...)
 }
 
 func (m Model) handleEntitiesLoaded(msg entitiesLoadedMsg) (tea.Model, tea.Cmd) {
-	if msg.subscriptionID != m.CurrentSub.ID {
+	if msg.refreshID != m.refreshID {
 		// Stale result from a previous subscription — SetSubscription
-		// already reset pendingFetches, so don't decrement it here.
+		// already reset refreshInFlight, so don't decrement it here.
 		return m, nil
 	}
 	if msg.err != nil {
 		m.LastErr = msg.err.Error()
 		m.Notify(appshell.LevelError, msg.err.Error())
-		m.pendingFetches--
 		m.refreshDone()
 		return m, nil
 	}
@@ -225,7 +212,7 @@ func (m Model) handleEntitiesLoaded(msg entitiesLoadedMsg) (tea.Model, tea.Cmd) 
 	if !msg.done {
 		return m, msg.next
 	}
-	m.pendingFetches--
+
 	m.refreshDone()
 	m.clampCursorsToData()
 	// Topic subscriptions are not proactively fetched. The DLQ widget
@@ -236,6 +223,9 @@ func (m Model) handleEntitiesLoaded(msg entitiesLoadedMsg) (tea.Model, tea.Cmd) 
 }
 
 func (m Model) handleMetricsLoaded(msg metricsLoadedMsg) (tea.Model, tea.Cmd) {
+	if msg.refreshID != m.refreshID {
+		return m, nil
+	}
 	m.refreshDone()
 	if msg.err != nil {
 		m.LastErr = msg.err.Error()
@@ -245,7 +235,7 @@ func (m Model) handleMetricsLoaded(msg metricsLoadedMsg) (tea.Model, tea.Cmd) {
 	// Merge counts into the cached entities for this namespace. Unknown
 	// entity names (created after last structure fetch) are ignored
 	// silently — the next manual `r` will pick them up.
-	ents := m.entitiesByNS[msg.namespace.Name]
+	ents := slices.Clone(m.entitiesByNS[msg.namespace.Name])
 	if len(ents) == 0 {
 		return m, nil
 	}
@@ -260,6 +250,9 @@ func (m Model) handleMetricsLoaded(msg metricsLoadedMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	m.entitiesByNS[msg.namespace.Name] = ents
+	if m.refreshInFlight == 0 {
+		m.clampCursorsToData()
+	}
 	return m, nil
 }
 
@@ -270,7 +263,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if res := m.HandleOverlayKeys(key); res.Handled {
 		if res.SelectSub != nil {
 			m.SetSubscription(*res.SelectSub)
-			return m, tea.Batch(m.kickoffFetches()...)
+			return m.refreshAll()
 		}
 		return m, nil
 	}
@@ -493,9 +486,10 @@ func (m Model) refreshCounts() (tea.Model, tea.Cmd) {
 	if len(m.namespaces) == 0 {
 		return m, nil
 	}
+	m.refreshID++
 	cmds := []tea.Cmd{m.Spinner.Tick}
 	for _, ns := range m.namespaces {
-		cmds = append(cmds, fetchMetricsCmd(m.service, ns))
+		cmds = append(cmds, fetchMetricsCmd(m.refreshID, m.service, ns))
 		m.refreshInFlight++
 	}
 	return m, tea.Batch(cmds...)
@@ -504,24 +498,29 @@ func (m Model) refreshCounts() (tea.Model, tea.Cmd) {
 // refreshAll is the full re-fetch, used on manual `r` and when
 // switching subscriptions. Re-lists namespaces and entities per
 // namespace so structure changes (new/deleted queues) are picked up.
-func (m Model) refreshAll() (tea.Model, tea.Cmd) {
+func (m Model) refreshAll() (Model, tea.Cmd) {
 	if !m.HasSubscription || m.refreshInFlight > 0 {
 		return m, nil
 	}
+	m.refreshID++
+	m.requested = make(map[string]bool, len(m.namespaces))
 	cmds := []tea.Cmd{
 		m.Spinner.Tick,
-		fetchNamespacesCmd(m.service, m.stores.Namespaces, m.CurrentSub.ID, m.namespaces),
+		fetchNamespacesCmd(m.refreshID, m.service, m.stores.Namespaces, m.CurrentSub.ID, m.namespaces),
 	}
 	m.refreshInFlight++
 	for _, ns := range m.namespaces {
-		cmds = append(cmds, fetchEntitiesCmd(m.service, m.stores.Entities, m.CurrentSub.ID, ns))
-		m.refreshInFlight++
+		cmds = append(cmds, m.requestEntities(ns))
 	}
 	return m, tea.Batch(cmds...)
 }
 
-// refreshDone decrements refreshInFlight for one finished fetch. Clamped
-// at zero so non-refresh fetches (e.g. initial load) can't underflow.
+func (m *Model) requestEntities(ns servicebus.Namespace) tea.Cmd {
+	m.requested[ns.Name] = true
+	m.refreshInFlight++
+	return fetchEntitiesCmd(m.refreshID, m.service, m.stores.Entities, m.CurrentSub.ID, ns)
+}
+
 func (m *Model) refreshDone() {
 	if m.refreshInFlight > 0 {
 		m.refreshInFlight--

@@ -244,7 +244,7 @@ func (m Model) widgetFrame(title, body string, width, height int, focused, right
 // loadingOrEmpty picks an empty-state hint. Avoids showing "no
 // results" when an in-flight fetch could still bring data in.
 func (m Model) loadingOrEmpty(empty string) string {
-	if m.pendingFetches > 0 || m.Loading || m.refreshInFlight > 0 {
+	if m.Loading || m.refreshInFlight > 0 {
 		return "Loading..."
 	}
 	return empty

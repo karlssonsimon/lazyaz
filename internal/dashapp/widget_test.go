@@ -300,3 +300,50 @@ func actionMsg(actions []Action, key string) tea.Msg {
 	}
 	return nil
 }
+
+func TestDashboardIgnoresEarlierRefresh(t *testing.T) {
+	m := makeModel(0, 10, 10, 1)
+	m.refreshID = 4
+	m.refreshInFlight = 1
+	original := []servicebus.Entity{{Name: "orders", ActiveMsgCount: 2}}
+	m.entitiesByNS = map[string][]servicebus.Entity{"ns": original}
+	msg := metricsLoadedMsg{refreshID: 3, namespace: servicebus.Namespace{Name: "ns"}, counts: []servicebus.EntityCounts{{EntityName: "orders", ActiveMsgCount: 8}}}
+	updated, _ := m.handleMetricsLoaded(msg)
+	m = updated.(Model)
+	if m.refreshInFlight != 1 || m.entitiesByNS["ns"][0].ActiveMsgCount != 2 {
+		t.Fatal("stale metrics affected the current refresh")
+	}
+	msg.refreshID = 4
+	updated, _ = m.handleMetricsLoaded(msg)
+	m = updated.(Model)
+	if m.refreshInFlight != 0 || m.entitiesByNS["ns"][0].ActiveMsgCount != 8 || original[0].ActiveMsgCount != 2 {
+		t.Fatal("metrics should only update the dashboard copy")
+	}
+}
+
+func TestDashboardRefreshWaitsForOutstandingNamespaces(t *testing.T) {
+	m := makeModel(0, 10, 10, 1)
+	m.refreshID = 1
+	m.refreshInFlight = 2
+	m.requested = map[string]bool{"ns": true}
+	m.entitiesByNS = make(map[string][]servicebus.Entity)
+	updated, cmd := m.handleNamespacesLoaded(namespacesLoadedMsg{refreshID: 1, namespaces: m.namespaces, done: true})
+	m = updated.(Model)
+	if cmd != nil || m.refreshInFlight != 1 {
+		t.Fatal("namespace already requested should not be fetched twice")
+	}
+	updated, _ = m.handleEntitiesLoaded(entitiesLoadedMsg{refreshID: 1, namespace: m.namespaces[0], done: true})
+	if updated.(Model).refreshInFlight != 0 {
+		t.Fatal("refresh did not finish")
+	}
+}
+
+func TestDashboardJumpSkipsUnavailableSubscription(t *testing.T) {
+	m := makeModel(0, 10, 10, 1)
+	m.CurrentSub = azure.Subscription{ID: "dev"}
+	m.HasSubscription = true
+	m.ApplyNav(dashNavSnapshot{subscriptionID: "prod", widgetTitle: m.widgets[1].Title(), cursor: 4})
+	if m.focusedIdx != 0 || m.cursors[1] != 0 {
+		t.Fatal("applied a production cursor to a dev widget")
+	}
+}
