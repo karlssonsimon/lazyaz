@@ -437,6 +437,7 @@ func (m Model) handleCrudDone(msg crudDoneMsg) (Model, tea.Cmd) {
 	}
 	switch msg.kind {
 	case kvKindSecrets:
+		m.clearReveals()
 		return m, fetchSecretsCmd(m.service, m.cache.secrets, m.currentVault, m.secrets)
 	case kvKindCertificates:
 		return m, fetchCertsCmd(m.service, m.cache.certs, m.currentVault, m.certs)
@@ -505,7 +506,11 @@ func (m Model) handleSecretVersionAdded(msg secretVersionAddedMsg) (Model, tea.C
 		return m, nil
 	}
 	m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelSuccess, fmt.Sprintf("Added new version of %s in %s", msg.secretName, msg.vaultName))
-	if !m.hasVault || !m.hasSecret || m.currentVault.Name != msg.vaultName || m.currentSecret.Name != msg.secretName {
+	if !m.hasVault || m.currentVault.Name != msg.vaultName || m.kvKind != kvKindSecrets {
+		return m, nil
+	}
+	m.clearReveals()
+	if !m.hasSecret || m.currentSecret.Name != msg.secretName {
 		return m, nil
 	}
 	m.StartLoading(versionsPane, fmt.Sprintf("Refreshing versions of %s", msg.secretName))
@@ -531,6 +536,7 @@ func (m Model) handleSecretCreated(msg secretCreatedMsg) (Model, tea.Cmd) {
 	if !m.hasVault || m.currentVault.Name != msg.vaultName || m.kvKind != kvKindSecrets {
 		return m, nil
 	}
+	m.clearReveals()
 	m.StartLoading(secretsPane, fmt.Sprintf("Refreshing secrets in %s", m.currentVault.Name))
 	return m, tea.Batch(m.Spinner.Tick, fetchSecretsCmd(m.service, m.cache.secrets, m.currentVault, m.secrets))
 }

@@ -401,6 +401,9 @@ func (m Model) handleKeyVersionsLoaded(msg keyVersionsLoadedMsg) (Model, tea.Cmd
 // auto-opens the inspect strip on the relevant pane so the user actually
 // sees it. On error we notify but don't open inspect (nothing to show).
 func (m Model) handleSecretRevealed(msg secretRevealedMsg) (Model, tea.Cmd) {
+	if msg.generation != m.revealGeneration || m.kvKind != kvKindSecrets {
+		return m, nil
+	}
 	// Drop reveals that finish after the user switched vaults — otherwise
 	// the old vault's plaintext lands under a name the new vault may share.
 	if !m.hasVault || m.currentVault.Name != msg.vault.Name ||
@@ -447,7 +450,7 @@ func (m Model) toggleSecretReveal() (Model, tea.Cmd) {
 			return m, nil
 		}
 		m.StartLoading(secretsPane, fmt.Sprintf("Revealing %s...", name))
-		return m, tea.Batch(m.Spinner.Tick, revealSecretValueCmd(m.service, m.currentVault, name, ""))
+		return m, tea.Batch(m.Spinner.Tick, revealSecretValueCmd(m.revealGeneration, m.service, m.currentVault, name, ""))
 	case versionsPane:
 		item, ok := m.versionsList.SelectedItem().(versionItem)
 		if !ok || m.currentSecret.Name == "" {
@@ -460,7 +463,7 @@ func (m Model) toggleSecretReveal() (Model, tea.Cmd) {
 			return m, nil
 		}
 		m.StartLoading(versionsPane, fmt.Sprintf("Revealing %s @ %s...", m.currentSecret.Name, item.version.Version))
-		return m, tea.Batch(m.Spinner.Tick, revealSecretValueCmd(m.service, m.currentVault, m.currentSecret.Name, item.version.Version))
+		return m, tea.Batch(m.Spinner.Tick, revealSecretValueCmd(m.revealGeneration, m.service, m.currentVault, m.currentSecret.Name, item.version.Version))
 	}
 	return m, nil
 }

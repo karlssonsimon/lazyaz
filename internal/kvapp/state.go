@@ -212,6 +212,7 @@ type Model struct {
 	// the map means the inspect strip should render the value in the clear.
 	// Cleared when the active subscription or vault changes so values from
 	// one tenant/vault don't leak across.
+	revealGeneration uint64
 	revealedSecrets  map[string]string
 	revealedVersions map[string]string
 
@@ -298,6 +299,7 @@ type secretValueYankedMsg struct {
 // in revealedSecrets/revealedVersions; on error a notification is shown
 // and the reveal request is dropped silently.
 type secretRevealedMsg struct {
+	generation uint64
 	vault      keyvault.Vault
 	secretName string
 	version    string

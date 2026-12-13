@@ -78,12 +78,12 @@ func fetchKeyVersionsCmd(svc *keyvault.Service, broker *cache.Broker[keyvault.Ke
 // (no clipboard write — that's yankSecretValueCmd's job). Same Azure call
 // as the yank path, different result message so update can route it to
 // the reveal map without touching the clipboard.
-func revealSecretValueCmd(svc *keyvault.Service, vault keyvault.Vault, secretName, version string) tea.Cmd {
+func revealSecretValueCmd(generation uint64, svc *keyvault.Service, vault keyvault.Vault, secretName, version string) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		value, err := svc.GetSecretValue(ctx, vault, secretName, version)
-		return secretRevealedMsg{vault: vault, secretName: secretName, version: version, value: value, err: err}
+		return secretRevealedMsg{generation: generation, vault: vault, secretName: secretName, version: version, value: value, err: err}
 	}
 }
 

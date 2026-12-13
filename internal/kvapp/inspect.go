@@ -180,16 +180,12 @@ func (m Model) inspectFooter(pane, contentWidth int) string {
 	return ui.RenderInspectStrip(title, fields, m.Styles, contentWidth)
 }
 
-// clearReveals drops every revealed value. Called when the active
-// subscription or vault changes — values from the prior context shouldn't
-// follow the user across boundaries.
+// A vault switch, refresh or write invalidates outstanding reads too.
+// A late response must never put an older value back on screen.
 func (m *Model) clearReveals() {
-	for k := range m.revealedSecrets {
-		delete(m.revealedSecrets, k)
-	}
-	for k := range m.revealedVersions {
-		delete(m.revealedVersions, k)
-	}
+	m.revealGeneration++
+	clear(m.revealedSecrets)
+	clear(m.revealedVersions)
 }
 
 // toggleInspect flips the inspect strip on/off for the focused pane.

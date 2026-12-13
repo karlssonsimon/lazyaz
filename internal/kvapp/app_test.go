@@ -744,3 +744,23 @@ func TestApplyNavEmptyVaultRestoresFocus(t *testing.T) {
 		t.Error("expected no pending nav target after root-pane restore")
 	}
 }
+
+func TestRotationInvalidatesPendingReveal(t *testing.T) {
+	m := NewModel(nil, testConfig, nil)
+	m.hasVault = true
+	m.currentVault = keyvault.Vault{Name: "vault"}
+	old := secretRevealedMsg{vault: m.currentVault, secretName: "api", value: "old", generation: m.revealGeneration}
+	m, _ = m.handleSecretRevealed(old)
+	m, _ = m.handleSecretVersionAdded(secretVersionAddedMsg{vaultName: "vault", secretName: "api"})
+	m.StartLoading(secretsPane, "Refreshing")
+	m, _ = m.handleSecretRevealed(old)
+	if len(m.revealedSecrets) != 0 || !m.Loading {
+		t.Fatal("late reveal restored plaintext or interrupted refresh")
+	}
+	old.generation = m.revealGeneration
+	old.value = "new"
+	m, _ = m.handleSecretRevealed(old)
+	if m.revealedSecrets["api"] != "new" {
+		t.Fatal("fresh reveal was discarded")
+	}
+}

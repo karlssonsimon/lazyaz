@@ -10,6 +10,7 @@ import (
 )
 
 func (m Model) refresh() (Model, tea.Cmd) {
+	m.clearReveals()
 	if !m.HasSubscription {
 		// Can't refresh anything without a subscription; open the picker instead.
 		m.SubOverlay.Open()
