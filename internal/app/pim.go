@@ -253,12 +253,7 @@ func (m *Model) selectPIMRole() tea.Cmd {
 		return nil
 	}
 	if role.IsActive(time.Now()) {
-		text := role.Label() + " is already active"
-		if left := time.Until(role.ActiveUntil).Truncate(time.Minute); left > 0 {
-			text += " (" + pim.FormatDuration(left) + " left)"
-		}
-		m.notifier.Push(appshell.LevelInfo, text)
-		return m.maybeStartToastTick()
+		return m.notifyPIMActive(role)
 	}
 
 	last, hasLast := m.db.GetPreference(pimDurationPrefKey(role))
@@ -285,6 +280,15 @@ func (m *Model) selectPIMRole() tea.Cmd {
 	m.pimFormFromLast = fromLast
 	m.pimFormMax = 0
 	return m.pimMaxDurationCmd(m.pim.gen, role)
+}
+
+func (m *Model) notifyPIMActive(role pim.Role) tea.Cmd {
+	text := role.Label() + " is already active"
+	if left := time.Until(role.ActiveUntil).Truncate(time.Minute); left > 0 {
+		text += " (" + pim.FormatDuration(left) + " left)"
+	}
+	m.notifier.Push(appshell.LevelInfo, text)
+	return m.maybeStartToastTick()
 }
 
 // pimMaxDurationCmd looks up the role's policy maximum with the role's
@@ -347,6 +351,12 @@ func (m *Model) handlePIMFormKey(key string) tea.Cmd {
 		return nil
 	}
 	role := m.pimFormRole
+	// Active assignments load independently of eligibility. Recheck the
+	// role captured by the form even if the list has reordered meanwhile.
+	m.pim.markActive(&role)
+	if role.IsActive(time.Now()) {
+		return m.notifyPIMActive(role)
+	}
 	d, err := pim.ParseDuration(res.Values[pimFieldDuration])
 	if err != nil {
 		// The validator rejects this before submit; kept as a guard.

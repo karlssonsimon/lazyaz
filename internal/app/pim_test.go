@@ -1048,3 +1048,16 @@ func TestPIMExactActiveFailureIsSilent(t *testing.T) {
 		}
 	}
 }
+
+func TestPIMActiveStateArrivesWhileFillingForm(t *testing.T) {
+	role := pimRoleIn(pimTenantA, "Contributor", "sub-a")
+	fake := &fakePIM{roles: map[string][]pim.Role{pimTenantA.ID: {role}}}
+	m := pimOpenWithRoles(t, newPIMTestModel(t, fake, nil, pimTenantA))
+	m = pimSend(t, m, pimKey("enter"))
+	m = pimTypeKeys(t, m, "check logs")
+	m.pim.activeLoaded(m.pim.gen, role.TenantID, []pim.ActiveInstance{{Scope: role.Scope, RoleDefinitionID: role.RoleDefinitionID, EndTime: time.Now().Add(time.Hour)}})
+	m = pimSend(t, m, pimKey("enter"))
+	if len(fake.actCalls) != 0 || m.pimForm.Active || !m.pim.active {
+		t.Fatal("expected to return to the list without activating an active role")
+	}
+}
