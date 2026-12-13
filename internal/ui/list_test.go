@@ -3,7 +3,9 @@ package ui
 import (
 	"testing"
 
+	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/list"
+	tea "charm.land/bubbletea/v2"
 )
 
 type versionItem string
@@ -57,5 +59,23 @@ func TestVisibleVersionStableAcrossReads(t *testing.T) {
 	_ = l.RenderWindow()
 	if got := l.VisibleVersion(); got != before {
 		t.Errorf("version moved from %d to %d without a mutation", before, got)
+	}
+}
+
+func TestFilteredCursorAndSelectionAfterRefresh(t *testing.T) {
+	l := NewList(navItems("alpha", "beta", "gamma"), list.NewDefaultDelegate(), 40, 10)
+	l.SetFilterText("a")
+	l.KeyMap.CursorDown = key.NewBinding(key.WithKeys("x"))
+	l, _ = l.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	if l.Index() != 1 || l.SelectedItem() != l.Model.SelectedItem() {
+		t.Fatal("custom cursor binding missed filtered row")
+	}
+	SetItemsPreserveKey(&l, navItems("one", "two", "alpha"), func(it list.Item) string { return it.FilterValue() })
+	if len(l.VisibleItems()) != 1 || l.SelectedItem().FilterValue() != "alpha" {
+		t.Fatal("stale filtered rows after same-length refresh")
+	}
+	l.ResetFilter()
+	if len(l.VisibleItems()) != 3 || l.SelectedItem() != l.Model.SelectedItem() {
+		t.Fatal("reset retained filter")
 	}
 }

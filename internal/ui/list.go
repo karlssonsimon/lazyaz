@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 )
@@ -29,14 +30,9 @@ type List struct {
 	offset    int
 	scrolloff int
 
-	// countCache holds len(VisibleItems). With a filter active that call
-	// copies the whole matched slice — megabytes per keystroke at 200k
-	// rows — so it is resolved once per frame and reused by the cursor
-	// moves in between. RenderWindow refreshes it from the slice it
-	// already holds, so whatever is drawn always comes from a true
-	// count; the key below only has to cover the gap between frames.
-	countCache    int
-	countCacheKey listCountKey
+	// Bubbles materializes a new slice on every filtered VisibleItems
+	// call. Keep one read-only snapshot for cursor, selection and render.
+	filtered []list.Item
 
 	// visibleVersion counts mutations of the visible item set. Bumped by
 	// the shadowed mutators below, so every path that can reshape what
@@ -44,17 +40,6 @@ type List struct {
 	// anchor-index resolution against this number instead of comparing
 	// filter signatures by hand.
 	visibleVersion int
-}
-
-// listCountKey captures the inputs that change how many items a filter
-// matches. A refresh that swaps in the same number of different items
-// under the same filter text can slip through, which would leave one
-// cursor move working from a stale count before the next render
-// corrects it — worth it to keep keystrokes off an O(n) copy.
-type listCountKey struct {
-	items  int
-	state  list.FilterState
-	filter string
 }
 
 // NewList builds a List around a bubbles list with the same arguments.
@@ -75,6 +60,7 @@ func (l *List) VisibleVersion() int {
 // SetItems shadows list.Model.SetItems to version the visible set.
 func (l *List) SetItems(items []list.Item) tea.Cmd {
 	l.visibleVersion++
+	l.filtered = nil
 	return l.Model.SetItems(items)
 }
 
@@ -83,11 +69,13 @@ func (l *List) SetItems(items []list.Item) tea.Cmd {
 func (l *List) SetFilterText(s string) {
 	l.visibleVersion++
 	l.Model.SetFilterText(s)
+	l.filtered = l.Model.VisibleItems()
 }
 
 // ResetFilter shadows list.Model.ResetFilter to version the visible set.
 func (l *List) ResetFilter() {
 	l.visibleVersion++
+	l.filtered = nil
 	l.Model.ResetFilter()
 }
 
@@ -112,7 +100,7 @@ func (l *List) Offset() int {
 
 // Window snapshots the current scroll state for the motion arithmetic.
 func (l *List) Window() ScrollWindow {
-	return l.windowOf(l.visibleCount())
+	return l.windowOf(len(l.VisibleItems()))
 }
 
 func (l *List) windowOf(count int) ScrollWindow {
@@ -125,31 +113,24 @@ func (l *List) windowOf(count int) ScrollWindow {
 	}
 }
 
-// visibleCount is len(VisibleItems) without the copy that call makes
-// while a filter is active. Unfiltered, Items is the backing slice and
-// costs nothing.
-func (l *List) visibleCount() int {
+// VisibleItems returns the current rows. Treat the slice as read-only.
+func (l *List) VisibleItems() []list.Item {
 	if l.FilterState() == list.Unfiltered {
-		return len(l.Items())
+		return l.Items()
 	}
-	if key := l.countKey(); key == l.countCacheKey {
-		return l.countCache
+	if l.filtered == nil {
+		l.filtered = l.Model.VisibleItems()
 	}
-	return l.cacheVisibleCount(len(l.VisibleItems()))
+	return l.filtered
 }
 
-func (l *List) cacheVisibleCount(n int) int {
-	l.countCache = n
-	l.countCacheKey = l.countKey()
-	return n
-}
-
-func (l *List) countKey() listCountKey {
-	return listCountKey{
-		items:  len(l.Items()),
-		state:  l.FilterState(),
-		filter: l.FilterValue(),
+func (l *List) SelectedItem() list.Item {
+	items := l.VisibleItems()
+	i := l.Index()
+	if i < 0 || i >= len(items) {
+		return nil
 	}
+	return items[i]
 }
 
 func (l *List) apply(w ScrollWindow) {
@@ -161,16 +142,29 @@ func (l *List) apply(w ScrollWindow) {
 	}
 }
 
-// Update shadows list.Model.Update so bubbles stays the cursor
-// authority — its CursorUp/CursorDown bindings are configured from the
-// user's keymap — while the window offset is re-derived here instead of
-// coming from its paginator. Moving off the bottom row lands the cursor
-// one row further on; Normalize then scrolls the window by the single
-// row needed to keep it in view, rather than flipping a page.
+// Bubbles' cursor helpers copy all filtered rows to compute page
+// bounds. Use the same key bindings with our own scroll window instead.
 func (l List) Update(msg tea.Msg) (List, tea.Cmd) {
+	if k, ok := msg.(tea.KeyPressMsg); ok && l.FilterState() == list.FilterApplied && !l.InfiniteScrolling {
+		switch {
+		case key.Matches(k, l.KeyMap.ClearFilter, l.KeyMap.Quit, l.KeyMap.ForceQuit):
+			// Let the list handle these before cursor bindings.
+		case key.Matches(k, l.KeyMap.CursorUp):
+			l.MoveCursor(-1)
+			return l, nil
+		case key.Matches(k, l.KeyMap.CursorDown):
+			l.MoveCursor(1)
+			return l, nil
+		}
+	}
+	state := l.FilterState()
 	before := l.Index()
 	inner, cmd := l.Model.Update(msg)
 	l.Model = inner
+	if _, matches := msg.(list.FilterMatchesMsg); matches || state != l.FilterState() {
+		l.filtered = nil
+		l.visibleVersion++
+	}
 	if l.Index() != before {
 		l.NormalizeWindow()
 	}
@@ -250,11 +244,7 @@ func (l *List) rows() int {
 // runs the body through fitContent, which pads short output to the
 // column height and truncates anything longer.
 func (l *List) RenderWindow() string {
-	// One VisibleItems call per frame: it is the authoritative count, so
-	// refresh the cache from it and drive the whole render off this one
-	// slice rather than asking again for the bounds.
 	items := l.VisibleItems()
-	l.cacheVisibleCount(len(items))
 
 	// The count can have changed since the last cursor move (a filter, a
 	// streaming refresh), so re-clamp before slicing.
