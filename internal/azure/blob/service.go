@@ -2,6 +2,7 @@ package blob
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net/http"
@@ -379,13 +380,19 @@ func (s *Service) DownloadBlobs(ctx context.Context, account Account, containerN
 		return nil, fmt.Errorf("create destination root %s: %w", root, err)
 	}
 
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, fmt.Errorf("open download directory: %w", err)
+	}
+	defer dir.Close()
+
 	results := make([]BlobDownloadResult, 0, len(names))
 	for _, blobName := range names {
 		if ctx.Err() != nil {
 			return results, ctx.Err()
 		}
 
-		destinationPath, pathErr := destinationPathForBlob(root, blobName)
+		destinationPath, pathErr := destinationPathForBlob(".", blobName)
 		if pathErr != nil {
 			results = append(results, BlobDownloadResult{BlobName: blobName, Err: pathErr})
 			continue
@@ -396,12 +403,12 @@ func (s *Service) DownloadBlobs(ctx context.Context, account Account, containerN
 		// don't pay any setup cost when they need the shared key.
 		label := fmt.Sprintf("download %s from %s/%s", blobName, account.Name, containerName)
 		_, downloadErr := runWithAuthFallback(ctx, s, account, label, func(c *service.Client) (struct{}, error) {
-			return struct{}{}, s.downloadBlobWithClient(ctx, c, containerName, blobName, destinationPath)
+			return struct{}{}, s.downloadBlobWithClient(ctx, c, containerName, blobName, dir, destinationPath)
 		})
 
 		results = append(results, BlobDownloadResult{
 			BlobName:    blobName,
-			Destination: destinationPath,
+			Destination: filepath.Join(root, destinationPath),
 			Err:         downloadErr,
 		})
 	}
@@ -409,37 +416,40 @@ func (s *Service) DownloadBlobs(ctx context.Context, account Account, containerN
 	return results, nil
 }
 
-func (s *Service) downloadBlobWithClient(ctx context.Context, serviceClient *service.Client, containerName, blobName, destinationPath string) error {
-	containerClient := serviceClient.NewContainerClient(containerName)
-	blobClient := containerClient.NewBlobClient(blobName)
-
-	if err := os.MkdirAll(filepath.Dir(destinationPath), 0o755); err != nil {
-		return fmt.Errorf("create destination directory for %s: %w", destinationPath, err)
-	}
-
-	file, err := os.Create(destinationPath)
-	if err != nil {
-		return fmt.Errorf("create destination file %s: %w", destinationPath, err)
-	}
-
-	// Parallel ranged GETs. BlockSize/Concurrency chosen to saturate typical
-	// home/office links without blowing memory; see transferConcurrency in upload.go.
-	_, err = blobClient.DownloadFile(ctx, file, &blob.DownloadFileOptions{
-		BlockSize:   8 * 1024 * 1024,
-		Concurrency: uint16(transferConcurrency()),
+func (s *Service) downloadBlobWithClient(ctx context.Context, serviceClient *service.Client, containerName, blobName string, root *os.Root, path string) error {
+	client := serviceClient.NewContainerClient(containerName).NewBlobClient(blobName)
+	return saveDownload(root, path, func(file *os.File) error {
+		_, err := client.DownloadFile(ctx, file, &blob.DownloadFileOptions{
+			BlockSize:   8 * 1024 * 1024,
+			Concurrency: uint16(transferConcurrency()),
+		})
+		return err
 	})
+}
+
+// Keep an existing download intact through failed attempts, including
+// the first leg of an authentication fallback. Root confines blob paths
+// even when a local subdirectory is a symlink.
+func saveDownload(root *os.Root, path string, write func(*os.File) error) error {
+	dir := filepath.Dir(path)
+	if err := root.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("create download directory: %w", err)
+	}
+	temp := filepath.Join(dir, ".lazyaz-"+rand.Text()+".part")
+	file, err := root.OpenFile(temp, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
 	if err != nil {
-		file.Close()
-		_ = os.Remove(destinationPath)
-		return fmt.Errorf("download blob %s: %w", blobName, err)
+		return fmt.Errorf("create temporary download: %w", err)
 	}
-
-	if err := file.Close(); err != nil {
-		_ = os.Remove(destinationPath)
-		return fmt.Errorf("close destination file %s: %w", destinationPath, err)
+	defer root.Remove(temp)
+	writeErr := write(file)
+	closeErr := file.Close()
+	if writeErr != nil {
+		return fmt.Errorf("download %s: %w", path, writeErr)
 	}
-
-	return nil
+	if closeErr != nil {
+		return fmt.Errorf("close download %s: %w", path, closeErr)
+	}
+	return root.Rename(temp, path)
 }
 
 // blobItemToEntry extracts a BlobEntry from a BlobItem returned by the
