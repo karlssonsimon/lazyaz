@@ -361,7 +361,7 @@ func (m Model) executeActionWithCount(act action, count int) (Model, tea.Cmd) {
 			m.StartLoading(m.focus, "Requeuing all DLQ messages...")
 			_, dead := m.currentMessageCounts()
 			return m, tea.Batch(m.Spinner.Tick,
-				requeueAllDLQCmd(m.service, m.currentNS, m.currentEntity.Name, m.currentSubName, int(dead)))
+				requeueAllDLQCmd(m.Activities, m.service, m.currentNS, m.currentEntity.Name, m.currentSubName, int(dead)))
 		}
 		return m, nil
 

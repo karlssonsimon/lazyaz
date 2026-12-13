@@ -61,9 +61,9 @@ currently looking at — so a failed refresh is never silently lost. The
 list truncates each event to one line; the pane under it shows the
 selected event in full, word-wrapped, so a long Azure error is readable.
 Press `y` to copy the selected event's complete text to the clipboard. The
-**Activity overlay** (`F`) shows in-flight cache fetches across all tabs
-and lets you cancel them mid-flight — note that some long-running
-operations (Service Bus requeue/move) are not yet routed through it.
+**Activity overlay** (`F`) tracks fetches, uploads and Service Bus bulk moves and requeues
+across tabs. Press `x` to cancel. Service Bus finishes the current batch
+before stopping.
 
 ## Tabs
 

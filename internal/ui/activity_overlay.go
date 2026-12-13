@@ -439,6 +439,8 @@ func activityKindLabel(k activity.Kind) string {
 		return "UPLOAD"
 	case activity.KindDownload:
 		return "DOWNLOAD"
+	case activity.KindServiceBus:
+		return "BUS"
 	case activity.KindFetch:
 		return "FETCH"
 	}
@@ -633,7 +635,7 @@ func buildDetailItems(r ActivityRow) []OverlayItem {
 			rows = append(rows, OverlayItem{Label: "error: " + s.Err.Error()})
 		}
 
-	case activity.KindFetch:
+	case activity.KindFetch, activity.KindServiceBus:
 		elapsed := time.Since(s.StartedAt)
 		if !s.FinishedAt.IsZero() {
 			elapsed = s.FinishedAt.Sub(s.StartedAt)

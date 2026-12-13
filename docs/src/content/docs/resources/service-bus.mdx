@@ -220,11 +220,13 @@ claim required" error means the credential doesn't have the right role.
 
 ### Operation progress
 
-Long-running bulk operations show progress through a spinner and resolve
-with a notification when they finish. The app-level **Activity overlay**
-(`F`) tracks in-flight cache fetches across all tabs, but Service Bus
-requeue/move operations are not currently wired into it — watch the
-notifier and pane status instead.
+Open **Activity** (`F` in the Vim keymap) to see how many messages have
+completed during **Requeue all** or **Move all**, even from another tab.
+Press `x` to stop after the current batch. Completed batches stay moved.
+
+Sending and completing the originals are separate operations. If completion
+fails after sending, check the destination before retrying. Some messages
+may already be there.
 
 ## Selecting messages
 

@@ -59,11 +59,14 @@ func receiveSessions(ctx context.Context, accept sessionAccepter, maxCount int) 
 // next is accepted. Releasing is safe here because a drained session
 // has nothing left for the accept to hand back; if it does, that is
 // new traffic and moving it too is the point.
-func (s *Service) resendAllSessions(ctx context.Context, targetClient *azservicebus.Client, accept sessionAccepter, targetName string, batchSize, maxMessages int) (int, error) {
+func (progress Transfer) resendAllSessions(ctx context.Context, targetClient *azservicebus.Client, accept sessionAccepter, targetName string, batchSize, maxMessages int) (int, error) {
 	total := 0
 	for sessions := 0; sessions < maxSessionsPerPeek; sessions++ {
 		if maxMessages > 0 && total >= maxMessages {
 			break
+		}
+		if err := progress(0); err != nil {
+			return total, err
 		}
 		h, ok, err := acceptNext(ctx, accept, sessions == 0)
 		if err != nil {
@@ -76,7 +79,7 @@ func (s *Service) resendAllSessions(ctx context.Context, targetClient *azservice
 		if maxMessages > 0 {
 			remaining = maxMessages - total
 		}
-		n, err := s.drainSession(ctx, targetClient, h, targetName, batchSize, remaining)
+		n, err := progress.drainSession(ctx, targetClient, h, targetName, batchSize, remaining)
 		total += n
 		_ = h.Close(ctx)
 		if err != nil {
@@ -94,7 +97,7 @@ func (s *Service) resendAllSessions(ctx context.Context, targetClient *azservice
 // one stopped, so a session holding more than a batch is drained in
 // rounds. Fewer received than peeked means the rest are not receivable
 // (scheduled or deferred), and the session is left rather than spun on.
-func (s *Service) drainSession(ctx context.Context, targetClient *azservicebus.Client, h sessionHandle, targetName string, batchSize, remaining int) (int, error) {
+func (progress Transfer) drainSession(ctx context.Context, targetClient *azservicebus.Client, h sessionHandle, targetName string, batchSize, remaining int) (int, error) {
 	total := 0
 	for {
 		want := batchSize
@@ -111,7 +114,7 @@ func (s *Service) drainSession(ctx context.Context, targetClient *azservicebus.C
 		if len(peeked) == 0 {
 			return total, nil
 		}
-		n, err := s.resendAll(ctx, targetClient, h, targetName, len(peeked), len(peeked))
+		n, err := progress.resendAll(ctx, targetClient, h, targetName, len(peeked), len(peeked))
 		total += n
 		if err != nil {
 			return total, err

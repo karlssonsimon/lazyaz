@@ -9,7 +9,8 @@ type Kind int
 const (
 	KindUpload   Kind = iota // file uploads to blob storage
 	KindFetch                // cache broker list fetches
-	KindDownload             // reserved for future
+	KindDownload             // file downloads
+	KindServiceBus
 )
 
 // Status is the lifecycle state. Running means "in flight"; WaitingInput

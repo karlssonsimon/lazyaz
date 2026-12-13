@@ -1132,6 +1132,10 @@ func sendMessagesBatched(ctx context.Context, sender *azservicebus.Sender, messa
 	return nil
 }
 
+// Transfer reports newly completed messages and checks for cancellation.
+// Stop only between rounds so the current send and settlement stay together.
+type Transfer func(completed int) error
+
 // resendAll receives all messages from a receiver, batch-sends them to
 // targetName via the given client, and completes the originals. The sender
 // and receiver are kept open for the entire operation to avoid repeated
@@ -1144,7 +1148,7 @@ func sendMessagesBatched(ctx context.Context, sender *azservicebus.Sender, messa
 // after the first round a peek checks for more before receiving again: an
 // empty source then ends the loop at once. The first round is not
 // guarded; callers that have not looked yet use hasPeekable themselves.
-func (s *Service) resendAll(ctx context.Context, client *azservicebus.Client, receiver bulkReceiver, targetName string, batchSize, maxMessages int) (int, error) {
+func (progress Transfer) resendAll(ctx context.Context, client *azservicebus.Client, receiver bulkReceiver, targetName string, batchSize, maxMessages int) (int, error) {
 	sender, err := client.NewSender(targetName, nil)
 	if err != nil {
 		return 0, fmt.Errorf("create sender for %s: %w", targetName, err)
@@ -1162,6 +1166,9 @@ func (s *Service) resendAll(ctx context.Context, client *azservicebus.Client, re
 		}
 		if want <= 0 {
 			break
+		}
+		if err := progress(0); err != nil {
+			return total, err
 		}
 
 		// The first receive also covers setting up the link, so it gets
@@ -1198,14 +1205,21 @@ func (s *Service) resendAll(ctx context.Context, client *azservicebus.Client, re
 			break
 		}
 
+		if err := progress(0); err != nil {
+			return total, err
+		}
 		if err := sendMessagesBatched(ctx, sender, messages); err != nil {
 			return total, err
 		}
 
 		n, err := completeAll(ctx, receiver, messages)
 		total += n
+		stop := progress(n)
 		if err != nil {
 			return total, settlementError(len(messages), n, err)
+		}
+		if stop != nil {
+			return total, stop
 		}
 	}
 	return total, nil
@@ -1245,41 +1259,6 @@ func hasPeekable(ctx context.Context, r messagePeeker) (bool, error) {
 	return len(peeked) > 0, nil
 }
 
-// ResendAllFromDLQ receives all DLQ messages and resends them to the target
-// entity using a single receiver and sender for the entire operation.
-// expectedCount is used to clamp the receive batch size when known (pass 0 to use the default).
-func (s *Service) ResendAllFromDLQ(ctx context.Context, ns Namespace, entityName, subName, targetName string, expectedCount int) (int, error) {
-	var total int
-	err := s.withFallback(ctx, ns, "resend DLQ", func(c *azservicebus.Client) error {
-		n, err := s.resendAllFromDLQ(ctx, c, entityName, subName, targetName, expectedCount)
-		total = n
-		return err
-	})
-	return total, err
-}
-
-func (s *Service) resendAllFromDLQ(ctx context.Context, client *azservicebus.Client, entityName, subName, targetName string, expectedCount int) (int, error) {
-	receiver, err := newReceiver(client, entityName, subName, true)
-	if err != nil {
-		return 0, fmt.Errorf("create DLQ receiver: %w", err)
-	}
-	defer receiver.Close(ctx)
-
-	found, err := hasPeekable(ctx, receiver)
-	if err != nil {
-		return 0, fmt.Errorf("peek DLQ: %w", err)
-	}
-	if !found {
-		return 0, nil
-	}
-
-	batchSize := 50
-	if expectedCount > 0 && expectedCount < batchSize {
-		batchSize = expectedCount
-	}
-	return s.resendAll(ctx, client, receiver, targetName, batchSize, expectedCount)
-}
-
 // ResendAllFromSource receives all messages from a source (active or DLQ) and
 // resends them to a target entity using a single receiver and sender.
 //
@@ -1299,7 +1278,7 @@ func (s *Service) resendAllFromDLQ(ctx context.Context, client *azservicebus.Cli
 // requiresSession selects the session walk for a session-enabled
 // entity's active side: each session is accepted, drained into the
 // target, and released before the next.
-func (s *Service) ResendAllFromSource(ctx context.Context, ns Namespace, entityName, subName string, deadLetter, requiresSession bool, targetNS Namespace, targetName string, expectedCount int) (int, error) {
+func (s *Service) ResendAllFromSource(ctx context.Context, ns Namespace, entityName, subName string, deadLetter, requiresSession bool, targetNS Namespace, targetName string, expectedCount int, progress Transfer) (int, error) {
 	sameNS := strings.EqualFold(ns.FQDN, targetNS.FQDN)
 
 	var crossNSTarget *azservicebus.Client
@@ -1331,7 +1310,7 @@ func (s *Service) ResendAllFromSource(ctx context.Context, ns Namespace, entityN
 			if sameNS {
 				targetClient = c
 			}
-			n, err := s.resendAllSessions(ctx, targetClient, sessionAccepterFor(c, entityName, subName), targetName, batchSize, remaining)
+			n, err := progress.resendAllSessions(ctx, targetClient, sessionAccepterFor(c, entityName, subName), targetName, batchSize, remaining)
 			total += n
 			return err
 		})
@@ -1339,8 +1318,13 @@ func (s *Service) ResendAllFromSource(ctx context.Context, ns Namespace, entityN
 	}
 	err := s.withFallback(ctx, ns, "resend from source", func(c *azservicebus.Client) error {
 		batchSize := 50
-		if expectedCount > 0 && expectedCount < batchSize {
-			batchSize = expectedCount
+		remaining := expectedCount
+		if remaining > 0 {
+			remaining -= total
+			if remaining <= 0 {
+				return nil
+			}
+			batchSize = min(batchSize, remaining)
 		}
 		targetClient := crossNSTarget
 		if sameNS {
@@ -1358,8 +1342,8 @@ func (s *Service) ResendAllFromSource(ctx context.Context, ns Namespace, entityN
 		if !found {
 			return nil
 		}
-		n, err := s.resendAll(ctx, targetClient, receiver, targetName, batchSize, expectedCount)
-		total = n
+		n, err := progress.resendAll(ctx, targetClient, receiver, targetName, batchSize, remaining)
+		total += n
 		return err
 	})
 	return total, err

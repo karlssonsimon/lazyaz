@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/karlssonsimon/lazyaz/internal/activity"
 	"github.com/karlssonsimon/lazyaz/internal/azure/servicebus"
 	"github.com/karlssonsimon/lazyaz/internal/cache"
 
@@ -125,12 +126,14 @@ func abandonDLQCmd(locked *servicebus.ReceivedMessages) tea.Cmd {
 	}
 }
 
-func requeueAllDLQCmd(svc *servicebus.Service, ns servicebus.Namespace, entityName, subName string, count int) tea.Cmd {
+func requeueAllDLQCmd(reg *activity.Registry, svc *servicebus.Service, ns servicebus.Namespace, entityName, subName string, count int) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 		defer cancel()
 
-		total, err := svc.ResendAllFromDLQ(ctx, ns, entityName, subName, entityName, count)
+		a := startTransfer(reg, "Requeue "+ns.Name+"/"+entityName)
+		total, err := svc.ResendAllFromSource(ctx, ns, entityName, subName, true, false, ns, entityName, count, a.progress)
+		a.finish(err)
 		return dlqRequeueAllMsg{requeued: total, err: err}
 	}
 }
@@ -149,7 +152,7 @@ func refreshEntitiesCmd(svc *servicebus.Service, ns servicebus.Namespace) tea.Cm
 
 // moveAllCmd receives all messages (from DLQ or active queue) and
 // sends them to a different target queue/topic, then completes the originals.
-func moveAllCmd(svc *servicebus.Service, sourceNS servicebus.Namespace, entityName, subName string, deadLetter, sessions bool, targetNS servicebus.Namespace, targetEntity string, count int) tea.Cmd {
+func moveAllCmd(reg *activity.Registry, svc *servicebus.Service, sourceNS servicebus.Namespace, entityName, subName string, deadLetter, sessions bool, targetNS servicebus.Namespace, targetEntity string, count int) tea.Cmd {
 	return func() tea.Msg {
 		// A session walk accepts, drains and releases one session at a
 		// time, so it gets a far longer budget than a single-receiver
@@ -161,7 +164,9 @@ func moveAllCmd(svc *servicebus.Service, sourceNS servicebus.Namespace, entityNa
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 
-		total, err := svc.ResendAllFromSource(ctx, sourceNS, entityName, subName, deadLetter, sessions, targetNS, targetEntity, count)
+		a := startTransfer(reg, "Move "+sourceNS.Name+"/"+entityName+" → "+targetNS.Name+"/"+targetEntity)
+		total, err := svc.ResendAllFromSource(ctx, sourceNS, entityName, subName, deadLetter, sessions, targetNS, targetEntity, count, a.progress)
+		a.finish(err)
 		return moveAllDoneMsg{moved: total, deadLetter: deadLetter, err: err}
 	}
 }

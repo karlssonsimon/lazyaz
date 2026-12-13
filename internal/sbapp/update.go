@@ -1,6 +1,7 @@
 package sbapp
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -522,14 +523,16 @@ func (m *Model) removeLockedMessage(messageKey string) {
 
 func (m Model) handleDLQRequeueAll(msg dlqRequeueAllMsg) (Model, tea.Cmd) {
 	m.ClearLoading()
-	if msg.err != nil {
+	if errors.Is(msg.err, errStopped) {
+		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelWarn, fmt.Sprintf("Stopped after requeuing %d messages", msg.requeued))
+	} else if msg.err != nil {
 		partial := ""
 		if msg.requeued > 0 {
 			partial = fmt.Sprintf(" (%d requeued before error)", msg.requeued)
 		}
 		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelError, fmt.Sprintf("Failed to requeue DLQ messages%s: %s", partial, msg.err.Error()))
 	} else {
-		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelSuccess, fmt.Sprintf("Requeued all %d DLQ messages to active queue", msg.requeued))
+		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelSuccess, fmt.Sprintf("Requeued %d DLQ messages to active queue", msg.requeued))
 	}
 	// Refresh entity counts to reflect the change.
 	if m.hasNamespace {
@@ -544,14 +547,16 @@ func (m Model) handleMoveAllDone(msg moveAllDoneMsg) (Model, tea.Cmd) {
 	if msg.deadLetter {
 		kind = "DLQ"
 	}
-	if msg.err != nil {
+	if errors.Is(msg.err, errStopped) {
+		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelWarn, fmt.Sprintf("Stopped after moving %d messages", msg.moved))
+	} else if msg.err != nil {
 		partial := ""
 		if msg.moved > 0 {
 			partial = fmt.Sprintf(" (%d moved before error)", msg.moved)
 		}
 		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelError, fmt.Sprintf("Failed to move %s messages%s: %s", kind, partial, msg.err.Error()))
 	} else {
-		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelSuccess, fmt.Sprintf("Moved all %d %s messages", msg.moved, kind))
+		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelSuccess, fmt.Sprintf("Moved %d %s messages", msg.moved, kind))
 	}
 	if m.hasNamespace {
 		return m, refreshEntitiesCmd(m.service, m.currentNS)
