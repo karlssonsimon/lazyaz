@@ -173,3 +173,24 @@ func TestHasPeekablePeeksFromTheStart(t *testing.T) {
 		t.Errorf("hasPeekable on an empty source = %v, %v; want false", found, err)
 	}
 }
+
+func TestUnconfirmedSettlementStopsRecovery(t *testing.T) {
+	for _, cause := range []*azservicebus.Error{
+		{Code: azservicebus.CodeConnectionLost},
+		{Code: azservicebus.CodeUnauthorizedAccess},
+	} {
+		svc := NewService(testCredential{id: "a"})
+		ns := Namespace{FQDN: "ns.servicebus.windows.net"}
+		calls := 0
+		err := svc.withSessionRecovery(t.Context(), ns, "move", func(*azservicebus.Client) error {
+			calls++
+			return settlementError(12, 9, cause)
+		})
+		if calls != 1 || !errors.Is(err, cause) || !errors.Is(err, errDeliveryUncertain) {
+			t.Fatalf("got %v after %d attempts", err, calls)
+		}
+		if !strings.Contains(err.Error(), "3 sent") {
+			t.Fatalf("missing unconfirmed count: %v", err)
+		}
+	}
+}

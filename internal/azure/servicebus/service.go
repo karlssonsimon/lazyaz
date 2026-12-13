@@ -532,7 +532,7 @@ func (s *Service) withFallback(ctx context.Context, ns Namespace, label string, 
 		return err
 	}
 	err = fn(aad)
-	if err == nil || !isAuthError(err) {
+	if err == nil || errors.Is(err, errDeliveryUncertain) || !isAuthError(err) {
 		return err
 	}
 
@@ -577,7 +577,7 @@ func (s *Service) dropClients(fqdn string) {
 // SDK's retry loop and do not need this.
 func (s *Service) withSessionRecovery(ctx context.Context, ns Namespace, label string, fn func(*azservicebus.Client) error) error {
 	err := s.withFallback(ctx, ns, label, fn)
-	if err == nil || ctx.Err() != nil || !isConnectionLost(err) {
+	if err == nil || ctx.Err() != nil || errors.Is(err, errDeliveryUncertain) || !isConnectionLost(err) {
 		return err
 	}
 	s.dropClients(ns.FQDN)
@@ -1073,7 +1073,8 @@ func (s *Service) RequeueLockedByID(ctx context.Context, ns Namespace, queueOrTo
 		return nil, err
 	}
 
-	return locked.completeIDsLocked(ctx, selectedIDs, settleComplete)
+	completed, err := locked.completeIDsLocked(ctx, selectedIDs, settleComplete)
+	return completed, settlementError(len(selectedIDs), len(completed), err)
 }
 
 func (s *Service) sendBatch(ctx context.Context, client *azservicebus.Client, name string, messages []*azservicebus.ReceivedMessage) error {
@@ -1085,37 +1086,48 @@ func (s *Service) sendBatch(ctx context.Context, client *azservicebus.Client, na
 	return sendMessagesBatched(ctx, sender, messages)
 }
 
+// Sending and completing are separate operations. Once delivery is possible,
+// replaying the operation on a fresh connection can duplicate messages.
+var errDeliveryUncertain = errors.New("check the destination before retrying to avoid duplicates")
+
+func settlementError(sent, completed int, err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%d sent but completion unconfirmed: %w: %w", sent-completed, errDeliveryUncertain, err)
+}
+
 // sendMessagesBatched sends messages through sender using message
 // batching. When a batch fills up it's flushed and a new one started.
 // A single message that's too large for an empty batch is returned as
 // an error rather than silently dropped.
-func sendMessagesBatched(ctx context.Context, sender *azservicebus.Sender, messages []*azservicebus.ReceivedMessage) error {
-	batch, err := sender.NewMessageBatch(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("create message batch: %w", err)
-	}
-
-	for _, orig := range messages {
-		if err := batch.AddMessage(toSendableMessage(orig), nil); err == nil {
-			continue
+func sendMessagesBatched(ctx context.Context, sender *azservicebus.Sender, messages []*azservicebus.ReceivedMessage) (err error) {
+	original := len(messages)
+	defer func() {
+		if err != nil && len(messages) < original {
+			err = fmt.Errorf("%d already sent: %w: %w", original-len(messages), errDeliveryUncertain, err)
 		}
-		// Batch full — flush and start a new one, then retry.
-		if err := sender.SendMessageBatch(ctx, batch, nil); err != nil {
-			return fmt.Errorf("send batch: %w", err)
-		}
-		batch, err = sender.NewMessageBatch(ctx, nil)
+	}()
+	for len(messages) > 0 {
+		batch, err := sender.NewMessageBatch(ctx, nil)
 		if err != nil {
 			return fmt.Errorf("create message batch: %w", err)
 		}
-		if err := batch.AddMessage(toSendableMessage(orig), nil); err != nil {
-			return fmt.Errorf("message %s too large for batch: %w", orig.MessageID, err)
+		for _, orig := range messages {
+			if err := batch.AddMessage(toSendableMessage(orig), nil); err != nil {
+				if batch.NumMessages() == 0 {
+					return fmt.Errorf("add message %s to empty batch: %w", orig.MessageID, err)
+				}
+				break
+			}
 		}
-	}
-
-	if batch.NumMessages() > 0 {
 		if err := sender.SendMessageBatch(ctx, batch, nil); err != nil {
+			if len(messages) == original && !isAuthError(err) {
+				return fmt.Errorf("send batch: %w: %w", errDeliveryUncertain, err)
+			}
 			return fmt.Errorf("send batch: %w", err)
 		}
+		messages = messages[batch.NumMessages():]
 	}
 	return nil
 }
@@ -1193,7 +1205,7 @@ func (s *Service) resendAll(ctx context.Context, client *azservicebus.Client, re
 		n, err := completeAll(ctx, receiver, messages)
 		total += n
 		if err != nil {
-			return total, err
+			return total, settlementError(len(messages), n, err)
 		}
 	}
 	return total, nil
