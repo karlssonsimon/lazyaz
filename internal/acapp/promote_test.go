@@ -1,6 +1,7 @@
 package acapp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -977,5 +978,35 @@ func TestPromoteOptionsWording(t *testing.T) {
 	}
 	if got := plain.promote.form.Breadcrumb; len(got) != 1 || got[0] != "from cfg-htg-prod" {
 		t.Fatalf("breadcrumb = %v", got)
+	}
+}
+
+type promotionLookup struct {
+	key, label string
+	err        error
+}
+
+func (r *promotionLookup) GetSetting(_ context.Context, _ appconfig.Store, key, label string) (appconfig.Setting, error) {
+	r.key, r.label = key, label
+	return appconfig.Setting{Key: key, Label: label, Value: "fresh"}, r.err
+}
+
+func (r *promotionLookup) ListSettings(context.Context, appconfig.Store, string, string, func([]appconfig.Setting)) error {
+	return errors.New("unexpected full scan")
+}
+
+func TestSinglePromotionReadsExactLabels(t *testing.T) {
+	for override, want := range map[string]string{"": "dev", promoteNoLabel: "", "prod": "prod"} {
+		src, dst := &promotionLookup{}, &promotionLookup{err: appconfig.ErrSettingNotFound}
+		chosen := []appconfig.Setting{{Key: "orders/url", Label: "dev", Value: "cached"}}
+		cmd := promoteTargetCmd(dst, appconfig.Store{}, src, appconfig.Store{}, chosen, override, 1)
+		msg := cmd().(promoteTargetLoadedMsg)
+		if msg.err != nil || msg.sourceErr != nil || len(msg.settings) != 0 || len(msg.source) != 1 || msg.source[0].Value != "fresh" || src.label != "dev" || dst.label != want || src.key != "orders/url" || dst.key != src.key {
+			t.Fatalf("override %q: %+v, %+v, %+v", override, msg, src, dst)
+		}
+		dst.err = errors.New("access denied")
+		if got := cmd().(promoteTargetLoadedMsg); !errors.Is(got.err, dst.err) {
+			t.Fatalf("lookup failure treated as missing: %+v", got)
+		}
 	}
 }

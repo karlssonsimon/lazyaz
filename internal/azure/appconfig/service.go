@@ -554,13 +554,23 @@ func (s *Service) ListSettings(ctx context.Context, store Store, keyFilter, labe
 	})
 }
 
+var ErrSettingNotFound = errors.New("setting not found")
+
 // GetSetting fetches one key-value. label "" selects the unlabelled
 // value, as the service defines it.
 func (s *Service) GetSetting(ctx context.Context, store Store, key, label string) (Setting, error) {
 	var out Setting
 	err := s.withFallback(ctx, store, "get setting "+key, func(client *azappconfig.Client) error {
-		resp, err := client.GetSetting(ctx, key, &azappconfig.GetSettingOptions{Label: &label})
+		opts := &azappconfig.GetSettingOptions{}
+		if label != "" {
+			opts.Label = &label
+		}
+		resp, err := client.GetSetting(ctx, key, opts)
 		if err != nil {
+			var re *azcore.ResponseError
+			if errors.As(err, &re) && re.StatusCode == http.StatusNotFound {
+				return ErrSettingNotFound
+			}
 			return fmt.Errorf("get setting %s: %w", key, err)
 		}
 		out = fromSDK(resp.Setting)

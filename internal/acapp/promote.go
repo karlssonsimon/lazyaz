@@ -3,6 +3,7 @@ package acapp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"sort"
@@ -510,17 +511,52 @@ func (m Model) handlePromoteFormKey(key string) (Model, tea.Cmd) {
 	}
 	m.promote.phase = promoteRunning
 	m.startSpin(&m.promote.planSpinner, fmt.Sprintf("Reading %s and %s to plan the promotion...", m.promote.source.Name, m.promote.targetStore.Name))
-	return m, promoteTargetCmd(m.promote.svc, m.promote.targetStore, m.service, m.promote.source, m.promote.gen)
+	return m, promoteTargetCmd(m.promote.svc, m.promote.targetStore, m.service, m.promote.source, m.promote.sources, m.promote.labelTo, m.promote.gen)
 }
 
-func promoteTargetCmd(targetSvc *appconfig.Service, target appconfig.Store, sourceSvc *appconfig.Service, source appconfig.Store, gen int) tea.Cmd {
+type promotionReader interface {
+	GetSetting(context.Context, appconfig.Store, string, string) (appconfig.Setting, error)
+	ListSettings(context.Context, appconfig.Store, string, string, func([]appconfig.Setting)) error
+}
+
+func promotionLabel(source, override string) string {
+	switch override {
+	case "":
+		return source
+	case promoteNoLabel:
+		return ""
+	default:
+		return override
+	}
+}
+
+// A single promotion only needs two exact reads. For a selection, keep
+// paging the stores so the request count doesn't grow per selected key.
+func readPromotionSettings(ctx context.Context, svc promotionReader, store appconfig.Store, chosen []appconfig.Setting, labelTo string) ([]appconfig.Setting, error) {
+	if len(chosen) == 1 {
+		src := chosen[0]
+		setting, err := svc.GetSetting(ctx, store, src.Key, promotionLabel(src.Label, labelTo))
+		if errors.Is(err, appconfig.ErrSettingNotFound) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		return []appconfig.Setting{setting}, nil
+	}
+	var settings []appconfig.Setting
+	err := svc.ListSettings(ctx, store, "", "", func(batch []appconfig.Setting) { settings = append(settings, batch...) })
+	return settings, err
+}
+
+func promoteTargetCmd(targetSvc promotionReader, target appconfig.Store, sourceSvc promotionReader, source appconfig.Store, chosen []appconfig.Setting, labelTo string, gen int) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
 		msg := promoteTargetLoadedMsg{gen: gen, store: target}
-		msg.err = targetSvc.ListSettings(ctx, target, "", "", func(batch []appconfig.Setting) { msg.settings = append(msg.settings, batch...) })
+		msg.settings, msg.err = readPromotionSettings(ctx, targetSvc, target, chosen, labelTo)
 		if msg.err == nil {
-			msg.sourceErr = sourceSvc.ListSettings(ctx, source, "", "", func(batch []appconfig.Setting) { msg.source = append(msg.source, batch...) })
+			msg.source, msg.sourceErr = readPromotionSettings(ctx, sourceSvc, source, chosen, "")
 		}
 		return msg
 	}
@@ -558,14 +594,7 @@ func buildPromotePlan(sources, target []appconfig.Setting, labelTo string, flags
 	}
 	plan := make([]promoteItem, 0, len(sources))
 	for _, src := range sources {
-		item := promoteItem{src: src, key: src.Key, label: src.Label, value: src.Value}
-		switch labelTo {
-		case "":
-		case promoteNoLabel:
-			item.label = ""
-		default:
-			item.label = labelTo
-		}
+		item := promoteItem{src: src, key: src.Key, label: promotionLabel(src.Label, labelTo), value: src.Value}
 		t, exists := existing[appconfig.SettingKey(appconfig.Setting{Key: item.key, Label: item.label})]
 		if exists {
 			item.existing = t
