@@ -16,11 +16,8 @@ import (
 // These tests talk to a real Azurite, because the conditions they check
 // are enforced by the storage service and a fake would only repeat what
 // the test expects. They run when LAZYAZ_AZURITE_ENDPOINT names a blob
-// endpoint; compose.yaml at the repository root starts one:
-//
-//	podman compose up -d
-//	LAZYAZ_AZURITE_ENDPOINT=http://127.0.0.1:10100/devstoreaccount1 go test ./internal/azure/blob/
-//	podman compose down
+// endpoint, which `make integration` sets after starting the emulator
+// from compose.yaml.
 const azuriteEndpointEnv = "LAZYAZ_AZURITE_ENDPOINT"
 
 type azuriteContainer struct {

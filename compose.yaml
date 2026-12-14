@@ -1,9 +1,5 @@
-# Local services for the integration tests. They are skipped unless the
-# endpoint is set, so start the emulator and point the tests at it:
-#
-#   podman compose up -d
-#   LAZYAZ_AZURITE_ENDPOINT=http://127.0.0.1:10100/devstoreaccount1 go test ./internal/azure/blob/
-#   podman compose down
+# Local services for the integration tests. `make integration` starts
+# them, runs the tests and stops them again.
 #
 # The host port is 10100 so this doesn't collide with an Azurite already
 # listening on its default 10000. Nothing is persisted between runs.
