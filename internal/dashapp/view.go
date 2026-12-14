@@ -108,7 +108,7 @@ func (m Model) View() tea.View {
 	// Skip ticks for now — the rule still spans full width.
 	topRule := ui.RenderHorizontalRule(m.Width, m.Styles, nil)
 	bottomRule := ui.RenderHorizontalRuleBottom(m.Width, m.Styles, nil)
-	view := ui.RenderCanvas(lipgloss.JoinVertical(lipgloss.Left, header, topRule, body, bottomRule, statusBar), m.Width, m.Height, m.Styles.Bg)
+	view := m.RenderFrame(header, topRule, body, bottomRule, statusBar)
 
 	if m.sortOverlay.Active {
 		view = m.renderSortOverlay(view)

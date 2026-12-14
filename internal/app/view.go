@@ -9,7 +9,6 @@ import (
 	"github.com/karlssonsimon/lazyaz/internal/ui"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 )
 
 func (m Model) View() tea.View {
@@ -26,7 +25,7 @@ func (m Model) View() tea.View {
 		childView = m.tabs[m.activeIdx].Model.View().Content
 	}
 
-	view := lipgloss.JoinVertical(lipgloss.Left, tabBar, childView)
+	view := tabBar + "\n" + childView
 
 	// Toasts paint before any modal overlays so the picker/help still
 	// covers them when open — modals are deliberate user actions and

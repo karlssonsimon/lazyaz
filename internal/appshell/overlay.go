@@ -1,6 +1,8 @@
 package appshell
 
 import (
+	"strings"
+
 	"github.com/karlssonsimon/lazyaz/internal/azure"
 	"github.com/karlssonsimon/lazyaz/internal/ui"
 )
@@ -85,4 +87,14 @@ func (m Model) RenderOverlays(view string) string {
 		view = ui.RenderHelpOverlay(m.HelpOverlay, closeHint, m.Cursor, m.Styles, &m.Keymap, m.Width, m.Height, view)
 	}
 	return view
+}
+
+// RenderFrame leaves clipping and background fill to the parent when
+// embedded. One canvas covers both the tab bar and the explorer.
+func (m *Model) RenderFrame(lines ...string) string {
+	frame := strings.Join(lines, "\n")
+	if m.EmbeddedMode {
+		return frame
+	}
+	return ui.RenderCanvas(frame, m.Width, m.Height, m.Styles.Bg)
 }

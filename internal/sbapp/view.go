@@ -214,7 +214,7 @@ func (m Model) View() tea.View {
 	ticks := m.columnTickPositions()
 	topRule := ui.RenderHorizontalRule(m.Width, m.Styles, ticks)
 	bottomRule := ui.RenderHorizontalRuleBottom(m.Width, m.Styles, ticks)
-	view := ui.RenderCanvas(lipgloss.JoinVertical(lipgloss.Left, header, topRule, panes, bottomRule, statusBar), m.Width, m.Height, m.Styles.Bg)
+	view := m.RenderFrame(header, topRule, panes, bottomRule, statusBar)
 	if m.entitySortOverlay.Active {
 		view = m.renderEntitySortOverlay(view)
 	} else if m.targetPicker.active {

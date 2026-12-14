@@ -46,7 +46,7 @@ const (
 	ModeCopyPalette                    // Copy palette overlay open
 )
 
-func (m Model) inputMode() InputMode {
+func (m *Model) inputMode() InputMode {
 	switch {
 	case m.confirmModal.Active:
 		return ModeConfirm

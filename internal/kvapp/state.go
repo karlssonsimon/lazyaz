@@ -48,7 +48,7 @@ const (
 // inputMode returns the current interaction mode by checking state
 // flags in priority order. This determines which key handler runs
 // and how data handlers should behave.
-func (m Model) inputMode() InputMode {
+func (m *Model) inputMode() InputMode {
 	switch {
 	case m.confirmModal.Active:
 		return ModeConfirm

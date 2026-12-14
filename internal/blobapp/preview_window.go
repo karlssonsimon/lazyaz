@@ -566,7 +566,7 @@ func (m Model) handlePreviewWindowLoaded(msg previewWindowLoadedMsg) (Model, tea
 // previewLineBase is the number of lines before the loaded window, and
 // whether that is known. A window at the start of the blob has none
 // before it by definition.
-func (m Model) previewLineBase() (int, bool) {
+func (m *Model) previewLineBase() (int, bool) {
 	if m.preview.windowStart == 0 {
 		return 0, true
 	}
@@ -708,7 +708,7 @@ func (m Model) previewGutterWidth() int {
 
 // previewFirstLineNumber is the blob's line number for the window's
 // first line, 0 while it is not known.
-func (m Model) previewFirstLineNumber() int {
+func (m *Model) previewFirstLineNumber() int {
 	base, known := m.previewLineBase()
 	if !known {
 		return 0
