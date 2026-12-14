@@ -80,7 +80,7 @@ func TestPreviewFormatSearchInMemory(t *testing.T) {
 	if m.preview.cursor != int64(want) {
 		t.Errorf("cursor = %d, want %d (offset of gamma in the formatted text)", m.preview.cursor, want)
 	}
-	if m.preview.search.scanning {
+	if m.preview.search.scan != nil {
 		t.Error("formatted search kicked off a streamed scan")
 	}
 }

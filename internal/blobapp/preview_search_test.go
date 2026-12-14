@@ -876,3 +876,43 @@ func TestPreviewScrollOps(t *testing.T) {
 		t.Fatal("zq moved the view")
 	}
 }
+
+func TestEscapeDiscardsPendingSearch(t *testing.T) {
+	d := openTestPreview(t, "data.txt", []byte("a x"))
+	d.key("/", "x", "enter", "esc")
+	d.settle()
+	if d.m.preview.cursor != 0 || d.m.Loading {
+		t.Fatal("canceled search moved the cursor or left a spinner")
+	}
+}
+
+func TestPreviewSearchWrapFromMiddle(t *testing.T) {
+	d := openTestPreview(t, "data.txt", []byte("x x abc"))
+	d.press("/", "x", "enter")
+	if d.m.preview.cursor != 2 {
+		t.Fatal("expected second match")
+	}
+	d.press("n", "n")
+	if d.m.preview.cursor != 0 {
+		t.Fatal("repeat did not wrap after reaching the end")
+	}
+}
+
+func TestLoadedPreviewSearchWrapBackward(t *testing.T) {
+	d := openTestPreview(t, "data.txt", []byte("a x x"))
+	d.m.preview.source = nil
+	d.press("/", "x", "enter", "N", "N")
+	if d.m.preview.cursor != 4 {
+		t.Fatal("backward repeat did not wrap in the loaded document")
+	}
+}
+
+func TestSearchLeavesNewerSpinnerAlone(t *testing.T) {
+	d := openTestPreview(t, "data.txt", []byte("a x"))
+	d.key("/", "x", "enter")
+	d.m.StartLoading(blobsPane, "Listing")
+	d.settle()
+	if !d.m.Loading || d.m.LoadingPane != blobsPane {
+		t.Fatal("search cleared another operation's loading state")
+	}
+}

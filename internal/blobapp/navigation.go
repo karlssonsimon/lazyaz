@@ -382,6 +382,7 @@ func (m Model) selectContainer(container blob.ContainerInfo) (Model, tea.Cmd) {
 }
 
 func (m Model) CloseTab() {
+	m.stopPreviewReads()
 	m.cancelUpload()
 }
 

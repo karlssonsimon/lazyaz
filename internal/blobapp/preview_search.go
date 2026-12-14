@@ -20,15 +20,12 @@ const searchScanTimeout = 5 * time.Minute
 // the query, this owns where the last scan stopped.
 type previewSearchState struct {
 	bar ui.SearchBar
-	// resumeAt is where a budget-exhausted scan stopped, so the next n
-	// continues instead of paying for the same bytes again. Negative
-	// means there is nothing to resume.
-	resumeAt int64
-	// scanning is true while a scan command is in flight.
-	scanning bool
-	// requestID guards against a scan landing after the user has moved
-	// on, matching how preview window loads are guarded.
-	requestID int
+	// A repeat can resume a partial scan or wrap at the edge, provided
+	// the cursor and direction have not changed.
+	resumeAt     int64
+	resumeCursor int64
+	resumeDir    ui.SearchDirection
+	scan         *blobRead
 	// fromLine is the number of lines before the offset the scan in
 	// flight started at, when that was known. The scan counts the
 	// newlines it reads on its way, so a hit then arrives with its line
@@ -39,8 +36,7 @@ type previewSearchState struct {
 
 // searchScanDoneMsg carries a finished scan back to Update.
 type searchScanDoneMsg struct {
-	requestID int
-	blobName  string
+	read      *blobRead
 	outcome   scanOutcome
 	dir       ui.SearchDirection
 	match     blobMatch
@@ -68,6 +64,17 @@ func (r serviceRangeReader) Properties(ctx context.Context) (blob.BlobProperties
 	return r.svc.GetBlobProperties(ctx, r.account, r.container, r.blobName)
 }
 
+// Keep the same scan budget and wrap behavior for fully loaded blobs
+// without asking Azure for bytes already in the preview.
+type loadedBlob []byte
+
+func (b loadedBlob) ReadBlobRange(ctx context.Context, offset, count int64) ([]byte, error) {
+	if offset >= int64(len(b)) {
+		return nil, ctx.Err()
+	}
+	return b[offset:min(offset+count, int64(len(b)))], ctx.Err()
+}
+
 // runPreviewSearch starts a scan in the given direction from `from`.
 func (m Model) runPreviewSearch(pattern ui.SearchPattern, dir ui.SearchDirection, from int64) (Model, tea.Cmd) {
 	if !m.preview.open {
@@ -78,24 +85,27 @@ func (m Model) runPreviewSearch(pattern ui.SearchPattern, dir ui.SearchDirection
 	if m.preview.formatted || m.preview.decoded {
 		return m.searchFormattedPreview(pattern, dir, from)
 	}
-	if m.preview.source == nil {
+	var reader rangeReader = m.preview.source
+	if m.preview.windowStart == 0 && int64(len(m.preview.windowData)) == m.preview.blobSize {
+		reader = loadedBlob(m.preview.windowData)
+	}
+	if reader == nil {
 		return m, nil
 	}
 
-	m.preview.search.requestID++
-	m.preview.search.scanning = true
+	m.stopRead(&m.preview.search.scan)
 	m.preview.search.fromLine, m.preview.search.fromLineKnown = m.previewLinesBefore(from)
 	m.StartLoading(previewPane, fmt.Sprintf("Searching %s for %s", m.preview.blobName, pattern.Query))
 
+	m.preview.search.scan = newBlobRead(searchScanTimeout, m.LoadingSpinnerID)
 	cmd := searchScanCmd(
-		m.preview.source,
+		reader,
 		pattern,
 		dir,
 		from,
 		m.preview.blobSize,
 		m.searchScanBudget,
-		m.preview.blobName,
-		m.preview.search.requestID,
+		m.preview.search.scan,
 	)
 	return m, tea.Batch(m.Spinner.Tick, cmd)
 }
@@ -105,13 +115,11 @@ func searchScanCmd(
 	pattern ui.SearchPattern,
 	dir ui.SearchDirection,
 	from, blobSize, budget int64,
-	blobName string,
-	requestID int,
+	read *blobRead,
 ) tea.Cmd {
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), searchScanTimeout)
-		defer cancel()
-
+		defer read.cancel()
+		ctx := read.ctx
 		scanner := blobScanner{reader: reader}
 
 		var (
@@ -125,8 +133,7 @@ func searchScanCmd(
 		}
 
 		return searchScanDoneMsg{
-			requestID: requestID,
-			blobName:  blobName,
+			read:      read,
 			outcome:   res.outcome,
 			dir:       dir,
 			match:     res.match,
@@ -140,19 +147,16 @@ func searchScanCmd(
 
 func (m Model) handleSearchScanDone(msg searchScanDoneMsg) (Model, tea.Cmd) {
 	// Stale result: the user searched again, or left this blob.
-	if !m.preview.open || msg.requestID != m.preview.search.requestID || msg.blobName != m.preview.blobName {
+	if msg.read == nil || msg.read != m.preview.search.scan {
 		return m, nil
 	}
-
-	m.preview.search.scanning = false
-	m.ClearLoading()
-
+	m.stopRead(&m.preview.search.scan)
 	if msg.err != nil {
-		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelError, fmt.Sprintf("Search failed: %s", msg.err.Error()))
+		m.Notify(appshell.LevelError, fmt.Sprintf("Search failed: %s", msg.err.Error()))
 		return m, nil
 	}
-	m.DismissSpinner(m.LoadingSpinnerID)
-
+	m.preview.search.resumeDir = msg.dir
+	m.preview.search.resumeCursor = m.preview.cursor
 	next := m.Keymap.SearchNext.Short()
 
 	// The scan counted the newlines between where it started and where
@@ -194,9 +198,10 @@ func (m Model) handleSearchScanDone(msg searchScanDoneMsg) (Model, tea.Cmd) {
 		return m, nil
 
 	default:
-		m.preview.search.resumeAt = -1
+		m.preview.search.resumeAt = 0
 		edge := "BOTTOM"
-		if m.preview.search.bar.Direction == ui.SearchBackward {
+		if msg.dir == ui.SearchBackward {
+			m.preview.search.resumeAt = m.preview.blobSize
 			edge = "TOP"
 		}
 		m.Notify(appshell.LevelInfo, fmt.Sprintf("search hit %s — %s again to wrap", edge, next))
@@ -215,9 +220,8 @@ func (m Model) startPreviewSearch() (Model, tea.Cmd) {
 	return m.runPreviewSearch(pattern, dir, m.searchStartOffset(dir))
 }
 
-// repeatPreviewSearch is n / N. A budget-exhausted scan resumes where it
-// stopped; anything else continues from the cursor. At an edge the
-// resume offset is cleared, so the next press wraps.
+// repeatPreviewSearch is n / N. A partial scan resumes where it
+// stopped. After reaching an edge, the next press wraps.
 func (m Model) repeatPreviewSearch(dir ui.SearchDirection) (Model, tea.Cmd) {
 	pattern := m.preview.search.bar.Pattern
 	if !pattern.Valid() {
@@ -226,7 +230,7 @@ func (m Model) repeatPreviewSearch(dir ui.SearchDirection) (Model, tea.Cmd) {
 	}
 
 	from := m.searchStartOffset(dir)
-	if m.preview.search.resumeAt >= 0 && dir == m.preview.search.bar.Direction {
+	if m.preview.search.resumeAt >= 0 && dir == m.preview.search.resumeDir && m.preview.cursor == m.preview.search.resumeCursor {
 		from = m.preview.search.resumeAt
 	} else if m.atSearchEdge(dir) {
 		// Wrap: forward restarts at the top, backward at the bottom.

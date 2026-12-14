@@ -198,8 +198,7 @@ func (m Model) restorePreviewRaw() (Model, tea.Cmd) {
 func (m *Model) clearPreviewSearch() {
 	m.preview.search.bar.Clear()
 	m.preview.search.resumeAt = -1
-	m.preview.search.scanning = false
-	m.preview.search.requestID++
+	m.stopRead(&m.preview.search.scan)
 }
 
 // searchFormattedPreview replaces the streamed scan while formatted:

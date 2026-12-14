@@ -95,6 +95,7 @@ func newPreviewState() previewState {
 const previewGutterMinDigits = 3
 
 func (m *Model) resetPreviewState() {
+	m.stopPreviewReads()
 	openSeq := m.preview.openSeq
 	m.preview = newPreviewState()
 	m.preview.openSeq = openSeq
@@ -141,6 +142,7 @@ func (m Model) refreshPreview() (Model, tea.Cmd) {
 }
 
 func (m Model) loadPreviewAt(b blob.BlobEntry, source previewSource, cursor int64) (Model, tea.Cmd) {
+	m.stopPreviewReads()
 	m.preview.open = true
 	m.preview.source = source
 	m.preview.openSeq++
@@ -171,8 +173,7 @@ func (m Model) loadPreviewAt(b blob.BlobEntry, source previewSource, cursor int6
 	// The query carries over to the next blob, as it does between vim
 	// buffers; where the last scan stopped does not.
 	m.preview.search.resumeAt = -1
-	m.preview.search.scanning = false
-	m.preview.search.requestID++
+
 	m.preview.rendered = m.Styles.Muted.Render("Loading preview...")
 	m.preview.viewport.SetContent(m.preview.rendered)
 	m.transitionTo(previewPane, false)
@@ -246,9 +247,11 @@ func (m Model) handlePreviewBrowseKey(key string) (Model, tea.Cmd) {
 	case ui.ShouldQuit(key, m.Keymap.Quit, false):
 		return m, tea.Quit
 	case m.Keymap.SearchForward.Matches(key):
+		m.stopRead(&m.preview.search.scan)
 		m.preview.search.bar.Open(ui.SearchForward)
 		return m, nil
 	case m.Keymap.SearchBackward.Matches(key):
+		m.stopRead(&m.preview.search.scan)
 		m.preview.search.bar.Open(ui.SearchBackward)
 		return m, nil
 	case m.Keymap.SearchNext.Matches(key):
@@ -270,7 +273,7 @@ func (m Model) handlePreviewBrowseKey(key string) (Model, tea.Cmd) {
 	// the ladder — while the navigation keys leave immediately.
 	case m.Keymap.PreviewBack.Matches(key), m.Keymap.MotionLeft.Matches(key):
 		if key == "esc" && m.preview.search.bar.Active() {
-			m.preview.search.bar.Clear()
+			m.clearPreviewSearch()
 			return m, nil
 		}
 		m.transitionTo(blobsPane, false)
@@ -388,9 +391,11 @@ func (m Model) handlePreviewVimKey(key string) (Model, tea.Cmd) {
 
 	switch {
 	case m.Keymap.SearchForward.Matches(key):
+		m.stopRead(&m.preview.search.scan)
 		m.preview.search.bar.Open(ui.SearchForward)
 		return m, nil
 	case m.Keymap.SearchBackward.Matches(key):
+		m.stopRead(&m.preview.search.scan)
 		m.preview.search.bar.Open(ui.SearchBackward)
 		return m, nil
 	case m.Keymap.SearchNext.Matches(key):
@@ -414,7 +419,7 @@ func (m Model) handlePreviewVimKey(key string) (Model, tea.Cmd) {
 	// The esc ladder: search → visual → vim normal → browse. Leaving
 	// the preview itself needs one more esc from browse mode.
 	case key == "esc" && m.preview.search.bar.Active():
-		m.preview.search.bar.Clear()
+		m.clearPreviewSearch()
 		return m, nil
 	case m.preview.span.Active && m.Keymap.PreviewBack.Matches(key):
 		m.preview.span.Stop()
