@@ -3,6 +3,7 @@ package ui
 import (
 	"embed"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -141,10 +142,17 @@ func SaveThemeName(name string) {
 }
 
 func saveThemeNameToFile(path, name string) {
+	// The file also holds keymaps, bindings and other settings. When it
+	// can't be read or parsed, leave it alone so a half-edited config
+	// isn't replaced by one that only names the theme.
 	cfg := make(map[string]any)
-	if data, err := os.ReadFile(path); err == nil {
+	data, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if err == nil {
 		if err := json.Unmarshal(data, &cfg); err != nil {
-			cfg = make(map[string]any)
+			return
 		}
 	}
 	if cfg == nil {
@@ -152,7 +160,7 @@ func saveThemeNameToFile(path, name string) {
 	}
 	cfg["theme"] = name
 
-	data, err := json.MarshalIndent(cfg, "", "  ")
+	data, err = json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return
 	}

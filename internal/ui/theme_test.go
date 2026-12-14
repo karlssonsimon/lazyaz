@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -352,5 +353,45 @@ func TestLoadConfigUpdateCheck(t *testing.T) {
 	}
 	if !loadConfigFromDir(t.TempDir()).UpdateCheckEnabled() {
 		t.Fatal("UpdateCheckEnabled() = false without a config file, want true")
+	}
+}
+
+// config.json also holds keymaps, bindings and PIM settings. A file the
+// user left half-edited must survive a theme change untouched.
+func TestSaveThemeNameKeepsUnreadableConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	broken := `{"keymap": "mine", "bindings": {"quit": ["q"],}}`
+	if err := os.WriteFile(path, []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	saveThemeNameToFile(path, "Nord")
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != broken {
+		t.Fatalf("config rewritten to %q, %v", data, err)
+	}
+}
+
+func TestSaveThemeNameKeepsOtherSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"keymap": "mine", "theme": "Old"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	saveThemeNameToFile(path, "Nord")
+	var cfg map[string]any
+	data, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(data, &cfg) != nil {
+		t.Fatalf("read config: %q, %v", data, err)
+	}
+	if cfg["keymap"] != "mine" || cfg["theme"] != "Nord" {
+		t.Fatalf("got %v", cfg)
+	}
+}
+
+func TestSaveThemeNameCreatesMissingConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lazyaz", "config.json")
+	saveThemeNameToFile(path, "Nord")
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), `"theme": "Nord"`) {
+		t.Fatalf("got %q, %v", data, err)
 	}
 }
