@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	"charm.land/bubbles/v2/key"
@@ -77,5 +78,17 @@ func TestFilteredCursorAndSelectionAfterRefresh(t *testing.T) {
 	l.ResetFilter()
 	if len(l.VisibleItems()) != 3 || l.SelectedItem() != l.Model.SelectedItem() {
 		t.Fatal("reset retained filter")
+	}
+}
+
+func TestAppliedFilterExplainsEmptyList(t *testing.T) {
+	l := NewList(navItems("alpha"), list.NewDefaultDelegate(), 40, 10)
+	l.SetFilterText("missing")
+	if !strings.Contains(l.RenderWindow(), "No matches.") {
+		t.Fatal("filtered list looks empty")
+	}
+	l.ResetFilter()
+	if !strings.Contains(l.RenderWindow(), "alpha") {
+		t.Fatal("reset failed to restore rows")
 	}
 }

@@ -111,19 +111,22 @@ func TestReceivedMessagesSnapshotRemoveAndLenUseOperationIDs(t *testing.T) {
 		t.Fatalf("MessagesSnapshot exposed internal slice, got ID %q", got)
 	}
 
-	if !locked.RemoveByID("1") {
-		t.Fatalf("RemoveByID returned false for existing LockID")
+	receiver := &fakeSession{}
+	locked.receivers = []settler{receiver}
+	for i := range locked.messages {
+		seq := int64(i)
+		locked.messages[i].raw.SequenceNumber = &seq
+		locked.messages[i].settler = receiver
 	}
-	if got := locked.Len(); got != 1 {
-		t.Fatalf("Len after RemoveByID = %d, want 1", got)
+	completed, err := locked.CompleteByIDs(context.Background(), []string{"1", "dup"})
+	if err == nil || len(completed) != 1 || completed[0] != "1" {
+		t.Fatalf("expected only lock 1, got %v, %v", completed, err)
 	}
 	remaining := locked.MessagesSnapshot()
 	if len(remaining) != 1 || remaining[0].LockID != "0" {
 		t.Fatalf("remaining messages = %#v, want only LockID 0", remaining)
 	}
-	if locked.RemoveByID("dup") {
-		t.Fatalf("RemoveByID by MessageID matched despite LockID being present")
-	}
+
 }
 
 func TestReceivedMessagesCompleteByIDSerializesRawMutation(t *testing.T) {

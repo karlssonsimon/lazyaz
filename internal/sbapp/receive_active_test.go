@@ -217,3 +217,24 @@ func TestReleaseLocksOnlyWhenHeld(t *testing.T) {
 	}
 	m.ReleaseLocks(context.Background())
 }
+
+func TestPartialSettlementKeepsFilterCursorAndUnconfirmedMarks(t *testing.T) {
+	m := receiveTestModel(false)
+	m.lockedMessages = &servicebus.ReceivedMessages{}
+	m.peekedMessages = []servicebus.PeekedMessage{{MessageID: "alpha", LockID: "a"}, {MessageID: "beta", LockID: "b"}, {MessageID: "gamma", LockID: "c"}}
+	m.refreshMessageItems()
+	m.messageList.SetFilterText("a")
+	m.messageList.Select(1)
+	selected := m.currentMessageKey()
+	marks := m.ensureMarks()
+	marks.Add("a")
+	marks.Add("b")
+	m, cmd := m.handleDLQComplete(dlqCompleteMsg{locked: m.lockedMessages, completed: []string{"a"}, err: fmt.Errorf("partial")})
+	if cmd == nil || m.currentMarks().Len() != 1 || !m.currentMarks().Contains("b") || m.messageList.FilterValue() != "a" || m.currentMessageKey() != selected || m.messageList.Title != "Locked (2)" {
+		t.Fatalf("marks=%v selection=%s (was %s) title=%s", m.currentMarks().Sorted(), m.currentMessageKey(), selected, m.messageList.Title)
+	}
+	m, cmd = m.applySettled(m.lockedMessages, []string{"b", "c"})
+	if cmd == nil || m.lockedMessages != nil {
+		t.Fatal("last settlement must refresh counts and release receiver")
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -733,7 +734,9 @@ func (r *ReceivedMessages) CompleteByIDs(ctx context.Context, ids []string) ([]s
 	if len(ids) > 0 && len(r.receivers) == 0 {
 		return nil, fmt.Errorf("complete locked message %q: receiver is nil", ids[0])
 	}
-	return r.completeIDsLocked(ctx, ids, settleComplete)
+	completed, err := r.completeIDsLocked(ctx, ids, settleComplete)
+	r.discardSettledLocked()
+	return completed, err
 }
 
 // completeIDsLocked is CompleteByIDs with the lock held and the settle
@@ -741,19 +744,24 @@ func (r *ReceivedMessages) CompleteByIDs(ctx context.Context, ids []string) ([]s
 // settled, so duplicate IDs settle distinct messages and the concurrent
 // settlements never share a slice element.
 func (r *ReceivedMessages) completeIDsLocked(ctx context.Context, ids []string, complete func(context.Context, LockedMessage) error) ([]string, error) {
-	claimed := make([]int, len(ids))
-	taken := make(map[int]bool, len(ids))
-	for n, id := range ids {
-		claimed[n] = -1
-		for i := range r.messages {
-			if !taken[i] && r.messages[i].raw != nil && r.messages[i].matchesOperationID(id) {
-				claimed[n] = i
-				taken[i] = true
-				break
-			}
+	// Keep duplicate message IDs in receive order.
+	available := make(map[string][]int, len(r.messages))
+	for i, msg := range r.messages {
+		if msg.raw != nil {
+			id := msg.operationID()
+			available[id] = append(available[id], i)
 		}
 	}
-
+	claimed := make([]int, len(ids))
+	for n, id := range ids {
+		indices := available[id]
+		if len(indices) == 0 {
+			claimed[n] = -1
+			continue
+		}
+		claimed[n] = indices[0]
+		available[id] = indices[1:]
+	}
 	errs := settleEach(len(ids), func(n int) error {
 		i := claimed[n]
 		if i < 0 {
@@ -778,13 +786,6 @@ func (r *ReceivedMessages) completeIDsLocked(ctx context.Context, ids []string, 
 	return completed, firstErr
 }
 
-func (m LockedMessage) matchesOperationID(id string) bool {
-	if m.LockID != "" {
-		return m.LockID == id
-	}
-	return m.ID == id
-}
-
 func (m LockedMessage) operationID() string {
 	if m.LockID != "" {
 		return m.LockID
@@ -807,22 +808,10 @@ func (r *ReceivedMessages) MessagesSnapshot() []LockedMessage {
 	return out
 }
 
-func (r *ReceivedMessages) RemoveByID(id string) bool {
-	if r == nil {
-		return false
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for i, msg := range r.messages {
-		if !msg.matchesOperationID(id) {
-			continue
-		}
-		copy(r.messages[i:], r.messages[i+1:])
-		r.messages[len(r.messages)-1] = LockedMessage{}
-		r.messages = r.messages[:len(r.messages)-1]
-		return true
-	}
-	return false
+// Compact once while settlement still owns the lock. The UI can
+// then apply the result without waiting on the receiver.
+func (r *ReceivedMessages) discardSettledLocked() {
+	r.messages = slices.DeleteFunc(r.messages, func(msg LockedMessage) bool { return msg.raw == nil })
 }
 
 func (r *ReceivedMessages) Len() int {
@@ -1074,6 +1063,7 @@ func (s *Service) RequeueLockedByID(ctx context.Context, ns Namespace, queueOrTo
 	}
 
 	completed, err := locked.completeIDsLocked(ctx, selectedIDs, settleComplete)
+	locked.discardSettledLocked()
 	return completed, settlementError(len(selectedIDs), len(completed), err)
 }
 

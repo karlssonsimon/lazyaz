@@ -255,6 +255,9 @@ func (l *List) RenderWindow() string {
 		if l.FilterState() == list.Filtering {
 			return ""
 		}
+		if l.FilterState() == list.FilterApplied {
+			return l.Styles.NoItems.Render("No matches.")
+		}
 		_, plural := l.StatusBarItemName()
 		return l.Styles.NoItems.Render("No " + plural + ".")
 	}
