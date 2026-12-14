@@ -82,6 +82,7 @@ func TestDLQLockedActionsKeepRequeue(t *testing.T) {
 func TestActiveReceiveInstallsLocks(t *testing.T) {
 	m := receiveTestModel(false)
 	updated, _ := m.handleMessagesReceived(messagesReceivedMsg{
+		spinnerID:  m.LoadingSpinnerID,
 		namespace:  m.currentNS,
 		entityName: "test-queue",
 		deadLetter: false,
@@ -101,6 +102,7 @@ func TestActiveReceiveInstallsLocks(t *testing.T) {
 func TestModeMismatchedReceiveIsStale(t *testing.T) {
 	m := receiveTestModel(false)
 	updated, _ := m.handleMessagesReceived(messagesReceivedMsg{
+		spinnerID:  m.LoadingSpinnerID,
 		namespace:  m.currentNS,
 		entityName: "test-queue",
 		deadLetter: true, // receive was fired for the DLQ
@@ -236,5 +238,18 @@ func TestPartialSettlementKeepsFilterCursorAndUnconfirmedMarks(t *testing.T) {
 	m, cmd = m.applySettled(m.lockedMessages, []string{"b", "c"})
 	if cmd == nil || m.lockedMessages != nil {
 		t.Fatal("last settlement must refresh counts and release receiver")
+	}
+}
+
+func TestLateReceiveDoesNotReplaceNewerLocksInSameQueue(t *testing.T) {
+	m := receiveTestModel(false)
+	m.lockedMessages = &servicebus.ReceivedMessages{}
+	m.LoadingSpinnerID = 23
+	m.SetLoading(messagesPane)
+	updated, cmd := m.handleMessagesReceived(messagesReceivedMsg{
+		spinnerID: 22, namespace: m.currentNS, entityName: m.currentEntity.Name, result: &servicebus.ReceivedMessages{},
+	})
+	if cmd != nil || !updated.Loading || updated.lockedMessages != m.lockedMessages {
+		t.Fatal("stale receive took over the current view")
 	}
 }

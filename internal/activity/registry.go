@@ -98,12 +98,26 @@ func (r *Registry) Events() (ch <-chan Event, cancel func()) {
 	return c, func() {
 		once.Do(func() {
 			r.mu.Lock()
-			delete(r.subs, id)
-			close(c)
+			if _, ok := r.subs[id]; ok {
+				delete(r.subs, id)
+				close(c)
+			}
 			r.mu.Unlock()
 			r.maybeStopTicker()
 		})
 	}
+}
+
+// Close releases the application's event observers and polling ticker.
+// Individual subscriptions may still call their cancellation functions.
+func (r *Registry) Close() {
+	r.mu.Lock()
+	for id, ch := range r.subs {
+		close(ch)
+		delete(r.subs, id)
+	}
+	r.mu.Unlock()
+	r.maybeStopTicker()
 }
 
 // Cleanup applies the same retention limit as the periodic poll.

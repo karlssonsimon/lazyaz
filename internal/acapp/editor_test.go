@@ -165,3 +165,27 @@ func TestSanitizeForFilename(t *testing.T) {
 		t.Fatalf("path separators survived: %q", got)
 	}
 }
+
+func TestPendingEditorCleanedUpOnCloseOrStoreChange(t *testing.T) {
+	t.Setenv("VISUAL", "")
+	t.Setenv("EDITOR", "true")
+	for _, closeTab := range []bool{false, true} {
+		m := storeModel(t)
+		m.EmbeddedMode = true
+		m, _ = m.handleEnter()
+		m, cmd := m.openEditValueInEditor()
+		req := cmd().(ExternalEditRequestMsg)
+		if closeTab {
+			m.CloseTab()
+		} else {
+			m.currentStore.Name = "another"
+			m, _ = m.handleExternalEditDone(ExternalEditDoneMsg{Path: req.Path})
+			if !strings.Contains(m.Status, "Store changed") || m.confirmModal.Active {
+				t.Fatal("draft followed a store switch")
+			}
+		}
+		if _, err := os.Stat(req.Path); !os.IsNotExist(err) {
+			t.Fatal("draft left behind")
+		}
+	}
+}

@@ -322,15 +322,22 @@ func (m Model) HoldsLocks() bool {
 	return false
 }
 
-// ReleaseLocks abandons the messages every Service Bus tab holds with
-// lock, blocking until done or ctx ends. Call it once the program has
-// stopped, on the model Run returned.
-func (m Model) ReleaseLocks(ctx context.Context) {
+// Shutdown cancels pending tab work before waiting for Service Bus.
+func (m Model) Shutdown(ctx context.Context) {
+	if m.sharedActivities != nil {
+		m.sharedActivities.Close()
+	}
+	for _, t := range m.tabs {
+		if _, ok := t.Model.(sbapp.Model); ok {
+			continue
+		}
+		if tab, ok := t.Model.(interface{ CloseTab() }); ok {
+			tab.CloseTab()
+		}
+	}
 	for _, t := range m.tabs {
 		if sb, ok := t.Model.(sbapp.Model); ok {
 			sb.ReleaseLocks(ctx)
-		} else if tab, ok := t.Model.(interface{ CloseTab() }); ok {
-			tab.CloseTab()
 		}
 	}
 }
@@ -369,7 +376,7 @@ func (m Model) Init() tea.Cmd {
 	cmds := []tea.Cmd{cursor.Blink}
 	// Start the activity registry event observer so re-renders fire
 	// whenever a tracked activity changes. The subscription lives for
-	// the app's lifetime; process exit closes it via GC.
+	// the app's lifetime and Shutdown closes it.
 	if m.sharedActivities != nil {
 		events, _ := m.sharedActivities.Events()
 		cmds = append(cmds, observeActivitiesCmd(events))
@@ -529,7 +536,23 @@ func (m Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Route to the specific tab.
 		idx := m.tabIndexByID(msg.tabID)
 		if idx < 0 {
+			// A receive can finish after its tab closed. Return those locks
+			// and drain any cancelled transfer that lost its consumer.
+			if result, ok := msg.inner.(interface{ Discard() }); ok {
+				result.Discard()
+			}
 			return m, nil
+		}
+		// Only the parent can suspend the terminal. Keep the originating
+		// tab ID even when a different tab has gained focus meanwhile.
+		if req, ok := msg.inner.(acapp.ExternalEditRequestMsg); ok {
+			if len(req.Argv) == 0 {
+				return m, nil
+			}
+			c := exec.Command(req.Argv[0], req.Argv[1:]...)
+			return m, tea.ExecProcess(c, func(err error) tea.Msg {
+				return tabMsg{tabID: msg.tabID, inner: acapp.ExternalEditDoneMsg{Path: req.Path, Err: err}}
+			})
 		}
 		updated, cmd := m.tabs[idx].Model.Update(msg.inner)
 		m.tabs[idx].Model = updated
@@ -636,20 +659,6 @@ func (m Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.openKeyVaultTabWithNav(msg.Subscription, kvapp.PendingNav{
 			VaultName: msg.VaultName,
 			ItemName:  msg.SecretName,
-		})
-
-	case acapp.ExternalEditRequestMsg:
-		// The tab prepared the file; the parent runs the editor with
-		// the terminal suspended and routes the result back to the tab
-		// that asked. Only the parent can issue the exec request: a
-		// tab's commands are wrapped for routing, which would hide it.
-		if len(msg.Argv) == 0 || len(m.tabs) == 0 {
-			return m, nil
-		}
-		tabID := m.tabs[m.activeIdx].ID
-		c := exec.Command(msg.Argv[0], msg.Argv[1:]...)
-		return m, tea.ExecProcess(c, func(err error) tea.Msg {
-			return tabMsg{tabID: tabID, inner: acapp.ExternalEditDoneMsg{Path: msg.Path, Err: err}}
 		})
 
 	case nextTabMsg:

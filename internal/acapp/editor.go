@@ -42,6 +42,7 @@ type ExternalEditDoneMsg struct {
 
 // externalEdit is the state of an edit that is out in an editor.
 type externalEdit struct {
+	store    appconfig.Store
 	target   appconfig.Setting
 	path     string
 	original string // what was written to the file
@@ -126,6 +127,7 @@ func (m Model) launchEditor(ed externalEdit, filenameHint string) (Model, tea.Cm
 	}
 	f.Close()
 
+	ed.store = m.currentStore
 	ed.path = path
 	ed.started = time.Now()
 	m.externalEdit = &ed
@@ -149,6 +151,11 @@ func (m Model) handleExternalEditDone(msg ExternalEditDoneMsg) (Model, tea.Cmd) 
 		return m, nil
 	}
 	m.externalEdit = nil
+	if !m.hasStore || m.currentStore != ed.store {
+		os.Remove(ed.path)
+		m.Notify(appshell.LevelWarn, "Store changed while editing. Nothing saved.")
+		return m, nil
+	}
 	data, readErr := os.ReadFile(ed.path)
 	os.Remove(ed.path)
 
@@ -318,4 +325,12 @@ func sanitizeForFilename(s string) string {
 		out = out[:40]
 	}
 	return filepath.Base(out)
+}
+
+// CloseTab removes the private draft even if the editor request is
+// still queued when the tab closes.
+func (m Model) CloseTab() {
+	if m.externalEdit != nil {
+		os.Remove(m.externalEdit.path)
+	}
 }

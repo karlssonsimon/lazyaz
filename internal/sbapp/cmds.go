@@ -79,12 +79,12 @@ func receiveTimeout(sessions bool, maxCount int) time.Duration {
 	return peekTimeout(sessions) + time.Duration(extra)*10*time.Second
 }
 
-func receiveCmd(svc *servicebus.Service, ns servicebus.Namespace, entityName, subName string, deadLetter, sessions bool, maxCount int) tea.Cmd {
+func receiveCmd(spinnerID int, svc *servicebus.Service, ns servicebus.Namespace, entityName, subName string, deadLetter, sessions bool, maxCount int) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), receiveTimeout(sessions, maxCount))
 		defer cancel()
 		result, err := svc.Receive(ctx, ns, entityName, subName, deadLetter, sessions, maxCount)
-		return messagesReceivedMsg{namespace: ns, entityName: entityName, subName: subName, deadLetter: deadLetter, result: result, err: err}
+		return messagesReceivedMsg{spinnerID: spinnerID, namespace: ns, entityName: entityName, subName: subName, deadLetter: deadLetter, result: result, err: err}
 	}
 }
 

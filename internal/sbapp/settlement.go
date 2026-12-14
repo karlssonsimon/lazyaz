@@ -19,9 +19,9 @@ func (m Model) handleMessagesReceived(msg messagesReceivedMsg) (Model, tea.Cmd) 
 	// active queue and the DLQ) while the lock receive was in flight.
 	// Release the locks in the background instead of installing them
 	// against whatever scope is now current.
-	if !m.hasPeekTarget || m.deadLetter != msg.deadLetter || msg.namespace != m.currentNS ||
+	if msg.spinnerID != m.LoadingSpinnerID || !m.hasPeekTarget || m.deadLetter != msg.deadLetter || msg.namespace != m.currentNS ||
 		msg.entityName != m.currentEntity.Name || msg.subName != m.currentSubName {
-		closeLockedAsync(msg.result)
+		msg.Discard()
 		return m, nil
 	}
 	scope := "active"
@@ -246,3 +246,5 @@ type renewalStoppedMsg struct {
 	locked *servicebus.ReceivedMessages
 	err    error
 }
+
+func (msg messagesReceivedMsg) Discard() { closeLockedAsync(msg.result) }

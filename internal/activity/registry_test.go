@@ -227,3 +227,16 @@ func BenchmarkPollCompletedActivities(b *testing.B) {
 		r.tickOnce()
 	}
 }
+
+func TestCloseStopsObservers(t *testing.T) {
+	r := NewRegistry()
+	events, cancel := r.Events()
+	r.Close()
+	cancel()
+	if _, open := <-events; open {
+		t.Fatal("observer still active")
+	}
+	if r.tickerStop != nil {
+		t.Fatal("ticker still running")
+	}
+}

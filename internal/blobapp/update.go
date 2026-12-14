@@ -144,13 +144,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case uploadEvent:
 		// Drain cancelled streams without touching the next upload.
 		if msg.owner != m.uploadProgress {
-			return m, msg.next
+			msg.Discard()
+			return m, nil
 		}
 		if done, ok := msg.msg.(uploadDoneMsg); ok {
 			return m.finishUpload(done)
 		}
 		m.applyUploadProgress(msg.msg)
-		return m, msg.next
+		return m, newUploadCmd(msg.stream, msg.owner)
 
 	case crudDoneMsg:
 		m.Notify(msg.level, msg.message)

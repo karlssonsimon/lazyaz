@@ -314,7 +314,7 @@ func (m Model) executeActionWithCount(act action, count int) (Model, tea.Cmd) {
 		}
 		m.StartLoading(m.focus, fmt.Sprintf("Receiving %s messages with lock...", scope))
 		return m, tea.Batch(m.Spinner.Tick,
-			receiveCmd(m.service, m.currentNS, m.currentEntity.Name, m.currentSubName, m.deadLetter, m.peekViaSessions(), want))
+			receiveCmd(m.LoadingSpinnerID, m.service, m.currentNS, m.currentEntity.Name, m.currentSubName, m.deadLetter, m.peekViaSessions(), want))
 
 	case actionRequeueCurrent:
 		return m.openRequeueConfirm()

@@ -577,9 +577,9 @@ func (m Model) RenderUploadConflictPrompt(base string, width, height int) string
 }
 
 type uploadEvent struct {
-	owner *uploadProgress
-	msg   tea.Msg
-	next  tea.Cmd
+	owner  *uploadProgress
+	msg    tea.Msg
+	stream <-chan tea.Msg
 }
 
 func newUploadCmd(msgs <-chan tea.Msg, owner *uploadProgress) tea.Cmd {
@@ -588,7 +588,7 @@ func newUploadCmd(msgs <-chan tea.Msg, owner *uploadProgress) tea.Cmd {
 		if !ok {
 			return nil
 		}
-		return uploadEvent{owner: owner, msg: msg, next: newUploadCmd(msgs, owner)}
+		return uploadEvent{owner: owner, msg: msg, stream: msgs}
 	}
 }
 
@@ -696,5 +696,16 @@ func (m *Model) applyUploadProgress(event tea.Msg) {
 		m.uploadConflict = &pendingConflict{blobName: msg.blobName, reply: msg.reply}
 		up.waitingInput = true
 		up.waitingInputSince = time.Now()
+	}
+}
+
+// Discard drains a cancelled upload so the worker can finish even
+// when the progress buffer was full at tab close.
+func (event uploadEvent) Discard() {
+	if event.stream != nil {
+		safego.Go(func() {
+			for range event.stream {
+			}
+		})
 	}
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+	"github.com/karlssonsimon/lazyaz/internal/acapp"
 	"github.com/karlssonsimon/lazyaz/internal/appshell"
 	"github.com/karlssonsimon/lazyaz/internal/azure"
 	"github.com/karlssonsimon/lazyaz/internal/azure/appconfig"
@@ -642,5 +643,29 @@ func TestPickerRejectsUnavailableTenantAcrossExplorers(t *testing.T) {
 				t.Fatalf("selected %#v after credential failure", got)
 			}
 		})
+	}
+}
+
+type lateResult struct{ discarded *bool }
+
+func (r lateResult) Discard() { *r.discarded = true }
+
+func TestClosedTabDiscardsLateResourcesAndEditorRequest(t *testing.T) {
+	m := NewModel(nil, nil, nil, nil, testConfig(), nil, keymap.Default())
+	m.addTab(TabAppConfig, "")
+	id := m.tabs[len(m.tabs)-1].ID
+	req := wrapMsg(id, acapp.ExternalEditRequestMsg{Argv: []string{"editor"}})
+	if wrapped, ok := req.(tabMsg); !ok || wrapped.tabID != id {
+		t.Fatal("editor lost originating tab")
+	}
+	m.addTab(TabBlob, "")
+	m.closeTabByID(id)
+	if _, cmd := m.Update(req); cmd != nil {
+		t.Fatal("closed tab started editor")
+	}
+	discarded := false
+	m.Update(wrapMsg(id, lateResult{&discarded}))
+	if !discarded {
+		t.Fatal("late result leaked resources")
 	}
 }

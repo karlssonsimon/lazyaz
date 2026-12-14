@@ -268,6 +268,7 @@ type messagesLoadedMsg struct {
 }
 
 type messagesReceivedMsg struct {
+	spinnerID  int
 	namespace  servicebus.Namespace
 	entityName string
 	subName    string
