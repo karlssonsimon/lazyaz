@@ -14,9 +14,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Releases ship for all three systems, so the suite runs on each. One
+  # failing system doesn't hide the results from the others.
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
+      # Windows runners rewrite line endings on checkout by default, which
+      # changes the bytes of the embedded keymaps and themes under test.
+      - name: Keep line endings as committed
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-go@v5
@@ -24,7 +35,9 @@ jobs:
           go-version: "1.25"
           cache: true
 
+      # Formatting doesn't depend on the system, so check it once.
       - name: gofmt
+        if: matrix.os == 'ubuntu-latest'
         run: |
           unformatted=$(gofmt -l ./cmd ./internal)
           if [ -n "$unformatted" ]; then
@@ -45,3 +58,18 @@ jobs:
       # actually bite here.
       - name: Test
         run: go test -race ./...
+
+  # Tests that need a real storage service run against the emulator from
+  # compose.yaml. Only Linux runners come with a container runtime.
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: true
+
+      - name: Integration tests
+        run: make integration COMPOSE="docker compose"

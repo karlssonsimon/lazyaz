@@ -10,3 +10,9 @@ services:
     command: azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
     ports:
       - "127.0.0.1:10100:10000"
+    # Lets `up --wait` return only once the emulator accepts connections.
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "10000"]
+      interval: 1s
+      timeout: 2s
+      retries: 30
