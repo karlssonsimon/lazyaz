@@ -385,14 +385,15 @@ func (s *Service) AddSetting(ctx context.Context, store Store, key, label, value
 // DeleteSetting removes a key-value, conditional on the ETag it was
 // read with so a concurrent change fails with IsConflict first.
 func (s *Service) DeleteSetting(ctx context.Context, store Store, setting Setting) error {
+	if setting.ETag == "" || setting.ETag == "*" {
+		return fmt.Errorf("missing version for %s, refresh before writing", setting.Key)
+	}
 	opts := &azappconfig.DeleteSettingOptions{}
 	if setting.Label != "" {
 		opts.Label = &setting.Label
 	}
-	if setting.ETag != "" {
-		etag := azcore.ETag(setting.ETag)
-		opts.OnlyIfUnchanged = &etag
-	}
+	etag := azcore.ETag(setting.ETag)
+	opts.OnlyIfUnchanged = &etag
 	return s.withWriteFallback(ctx, store, "delete "+setting.Key, func(client *azappconfig.Client) error {
 		if _, err := client.DeleteSetting(ctx, setting.Key, opts); err != nil {
 			return fmt.Errorf("delete %s: %w", setting.Key, err)
@@ -440,6 +441,9 @@ func ValidateLabel(label string) string {
 // setting was read with, so a concurrent change fails with IsConflict
 // instead of being overwritten. Returns the stored setting.
 func (s *Service) SetValue(ctx context.Context, store Store, setting Setting, value string) (Setting, error) {
+	if setting.ETag == "" || setting.ETag == "*" {
+		return Setting{}, fmt.Errorf("missing version for %s, refresh before writing", setting.Key)
+	}
 	ctx = withTags(ctx, setting.Tags)
 	opts := &azappconfig.SetSettingOptions{}
 	if setting.Label != "" {
@@ -448,10 +452,8 @@ func (s *Service) SetValue(ctx context.Context, store Store, setting Setting, va
 	if setting.ContentType != "" {
 		opts.ContentType = &setting.ContentType
 	}
-	if setting.ETag != "" {
-		etag := azcore.ETag(setting.ETag)
-		opts.OnlyIfUnchanged = &etag
-	}
+	etag := azcore.ETag(setting.ETag)
+	opts.OnlyIfUnchanged = &etag
 	var out Setting
 	err := s.withWriteFallback(ctx, store, "set "+setting.Key, func(client *azappconfig.Client) error {
 		resp, err := client.SetSetting(ctx, setting.Key, &value, opts)

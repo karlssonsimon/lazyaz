@@ -1,6 +1,7 @@
 package appconfig
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
@@ -158,5 +159,18 @@ func TestConflictAndLockedClassification(t *testing.T) {
 	}
 	if IsConflict(&azcore.ResponseError{StatusCode: 409}) || IsLocked(&azcore.ResponseError{StatusCode: 412}) {
 		t.Fatal("conflict and locked must not overlap")
+	}
+}
+
+func TestWritesRequireSpecificVersion(t *testing.T) {
+	var svc Service
+	for _, etag := range []string{"", "*"} {
+		setting := Setting{Key: "key", ETag: etag}
+		if _, err := svc.SetValue(context.Background(), Store{}, setting, "new"); err == nil {
+			t.Fatal("unconditional update")
+		}
+		if err := svc.DeleteSetting(context.Background(), Store{}, setting); err == nil {
+			t.Fatal("unconditional delete")
+		}
 	}
 }

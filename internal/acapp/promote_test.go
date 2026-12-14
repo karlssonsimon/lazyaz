@@ -1010,3 +1010,12 @@ func TestSinglePromotionReadsExactLabels(t *testing.T) {
 		}
 	}
 }
+
+func TestPromotionRechecksOnlyWritableSourceBeforeCommit(t *testing.T) {
+	reader := &promotionLookup{}
+	plan := []promoteItem{{action: promoteNew, src: appconfig.Setting{Key: "orders", Label: "dev", Value: "old"}, label: "prod"}}
+	msg := promoteRunCmd(nil, appconfig.Store{}, plan, reader, appconfig.Store{Name: "source"})().(promoteDoneMsg)
+	if !strings.Contains(msg.aborted, "changed") || reader.key != "orders" || reader.label != "dev" {
+		t.Fatalf("expected stale source abort, got %+v after %+v", msg, reader)
+	}
+}

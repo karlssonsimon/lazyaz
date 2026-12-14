@@ -807,7 +807,7 @@ func staleSources(plan []promoteItem, current []appconfig.Setting) []string {
 
 // promoteRunCmd performs the writes one by one, continuing past
 // failures so one bad key does not stop the rest.
-func promoteRunCmd(svc *appconfig.Service, store appconfig.Store, plan []promoteItem, sourceSvc *appconfig.Service, source appconfig.Store) tea.Cmd {
+func promoteRunCmd(svc *appconfig.Service, store appconfig.Store, plan []promoteItem, sourceSvc promotionReader, source appconfig.Store) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
@@ -815,8 +815,17 @@ func promoteRunCmd(svc *appconfig.Service, store appconfig.Store, plan []promote
 		// The plan dialog can sit open for any length of time. Before
 		// writing, make sure the source still holds what the plan was
 		// built from; if not, write nothing and say why.
-		var current []appconfig.Setting
-		if err := sourceSvc.ListSettings(ctx, source, "", "", func(batch []appconfig.Setting) { current = append(current, batch...) }); err != nil {
+		var sources []appconfig.Setting
+		for _, item := range plan {
+			if item.action == promoteNew || item.action == promoteUpdate {
+				sources = append(sources, item.src)
+			}
+		}
+		if len(sources) == 0 {
+			return done
+		}
+		current, err := readPromotionSettings(ctx, sourceSvc, source, sources, "")
+		if err != nil {
 			done.aborted = fmt.Sprintf("could not re-check %s before writing, so nothing was written: %s", source.Name, err.Error())
 			return done
 		}
