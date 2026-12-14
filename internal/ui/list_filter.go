@@ -30,8 +30,11 @@ func SyncFilter(l *List) {
 	if l.FilterState() != list.Filtering {
 		return
 	}
+	// Both bubbles setters move the caret to the end of the query.
+	pos := l.FilterInput.Position()
 	l.SetFilterText(l.FilterInput.Value())
 	l.SetFilterState(list.Filtering)
+	l.FilterInput.SetCursor(pos)
 }
 
 // UpdateListSyncFilter routes msg to the list and refilters

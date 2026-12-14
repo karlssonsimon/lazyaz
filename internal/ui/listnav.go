@@ -8,10 +8,11 @@ import (
 
 func ApplyFilterState(l *List) {
 	if strings.TrimSpace(l.FilterValue()) == "" {
-		l.SetFilterState(list.Unfiltered)
+		l.ResetFilter()
 		return
 	}
 	l.SetFilterState(list.FilterApplied)
+	l.FilterInput.Blur()
 }
 
 func HalfPageStep(l List) int {
@@ -169,18 +170,11 @@ func SetItemsPreserveKey(l *List, items []list.Item, keyOf func(list.Item) strin
 	wasFiltering := l.FilterState() == list.Filtering
 
 	l.SetItems(items)
-	if prevFilter != "" {
+	if wasFiltering {
+		// SetItems drops the filtered rows even for an empty query.
+		SyncFilter(l)
+	} else if prevFilter != "" {
 		l.SetFilterText(prevFilter)
-		if wasFiltering {
-			l.SetFilterState(list.Filtering)
-		}
-	} else if wasFiltering {
-		// Filtering with an empty query shows everything, but SetItems
-		// nulled the list's filtered view and we dropped its async
-		// refill — rebuild it synchronously or the pane renders blank
-		// until the next keystroke.
-		l.SetFilterText("")
-		l.SetFilterState(list.Filtering)
 	}
 
 	visible := l.VisibleItems()
