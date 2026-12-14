@@ -69,10 +69,6 @@ func lastCol(b TextBuffer, line int) int {
 	return n
 }
 
-func classAt(b TextBuffer, p pos) int {
-	return classAtCls(b, p, classOf)
-}
-
 func classAtCls(b TextBuffer, p pos, cls func(rune) int) int {
 	rs := lineRunes(b, p.line)
 	if len(rs) == 0 {

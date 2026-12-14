@@ -581,35 +581,6 @@ func (s *Service) GetSetting(ctx context.Context, store Store, key, label string
 	return out, err
 }
 
-// ListRevisions lists the history of one key-value, newest first as the
-// service returns it.
-func (s *Service) ListRevisions(ctx context.Context, store Store, key, label string, send func([]Setting)) error {
-	selector := azappconfig.SettingSelector{KeyFilter: &key}
-	if label != "" {
-		selector.LabelFilter = &label
-	} else {
-		noLabel := "\x00"
-		selector.LabelFilter = &noLabel
-	}
-	return s.withFallback(ctx, store, "list revisions of "+key, func(client *azappconfig.Client) error {
-		pager := client.NewListRevisionsPager(selector, nil)
-		for pager.More() {
-			page, err := pager.NextPage(ctx)
-			if err != nil {
-				return fmt.Errorf("list revisions of %s: %w", key, err)
-			}
-			batch := make([]Setting, 0, len(page.Settings))
-			for _, st := range page.Settings {
-				batch = append(batch, fromSDK(st))
-			}
-			if len(batch) > 0 {
-				send(batch)
-			}
-		}
-		return nil
-	})
-}
-
 func fromSDK(st azappconfig.Setting) Setting {
 	out := Setting{Tags: st.Tags}
 	deref := func(dst *string, src *string) {

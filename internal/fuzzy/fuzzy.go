@@ -74,10 +74,6 @@ func (p Pattern) Empty() bool { return len(p.sets) == 0 }
 // ParsePattern parses fzf extended-search syntax into a Pattern.
 func ParsePattern(pattern string) Pattern { return parsePattern(pattern, false) }
 
-// ParsePatternExact parses pattern in fzf's exact mode: plain terms are
-// substrings, 'terms are fuzzy.
-func ParsePatternExact(pattern string) Pattern { return parsePattern(pattern, true) }
-
 func parsePattern(pattern string, exact bool) Pattern {
 	var sets [][]term
 	pendingOr := false

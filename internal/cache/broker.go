@@ -37,18 +37,6 @@ func (s StreamStatus) String() string {
 	}
 }
 
-// StreamInfo is a snapshot of a stream's state, intended for the UI
-// layer that lists ongoing/completed fetches.
-type StreamInfo struct {
-	Key       string
-	Status    StreamStatus
-	Items     int
-	Subs      int
-	StartedAt time.Time
-	EndedAt   time.Time // zero while active
-	Err       error
-}
-
 // stream is the internal state for one in-flight (or recently completed)
 // keyed fetch. The broker's mutex protects all fields.
 type stream[T any] struct {
@@ -121,25 +109,6 @@ func (b *Broker[T]) Set(key string, items []T) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.store.Set(key, items)
-}
-
-// Streams returns a snapshot of all tracked streams for UI display.
-func (b *Broker[T]) Streams() []StreamInfo {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	out := make([]StreamInfo, 0, len(b.streams))
-	for key, s := range b.streams {
-		out = append(out, StreamInfo{
-			Key:       key,
-			Status:    s.status,
-			Items:     s.itemCount,
-			Subs:      len(s.subs),
-			StartedAt: s.startedAt,
-			EndedAt:   s.endedAt,
-			Err:       s.err,
-		})
-	}
-	return out
 }
 
 // Cancel stops an in-flight fetch for the given key. Accumulated data

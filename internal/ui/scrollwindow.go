@@ -109,16 +109,6 @@ func (w ScrollWindow) VisibleBounds() (int, int) {
 	return lo, hi
 }
 
-// CursorRow is where the cursor falls within the window, counting from
-// the top visible row. Returns -1 when the cursor is out of view.
-func (w ScrollWindow) CursorRow() int {
-	row := w.Cursor - w.Offset
-	if row < 0 || row >= w.Height {
-		return -1
-	}
-	return row
-}
-
 // moveViewTo is the shared tail of the z motions: place the window and
 // clamp it to the list, leaving the cursor untouched. Near the ends the
 // window runs out of room, and vim leaves the cursor where it is rather

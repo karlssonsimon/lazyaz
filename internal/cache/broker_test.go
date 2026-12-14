@@ -44,12 +44,14 @@ func TestBrokerAbandonedSubscriberDoesNotWedgeStream(t *testing.T) {
 	// instead of joining a dead stream.
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		infos := b.Streams()
-		if len(infos) == 1 && infos[0].Status == StreamDone {
+		b.mu.Lock()
+		status := b.streams["k"].status
+		b.mu.Unlock()
+		if status == StreamDone {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("stream never reached Done: %+v", infos)
+			t.Fatalf("stream never reached Done: %v", status)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
