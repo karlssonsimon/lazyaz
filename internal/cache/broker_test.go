@@ -95,3 +95,43 @@ func TestBrokerLiveSubscriberGetsDonePage(t *testing.T) {
 		cmd = page.Next
 	}
 }
+
+func TestResetDiscardsBufferedAndLatePages(t *testing.T) {
+	b := NewBroker(NewMap[string](), func(s string) string { return s })
+	started := make(chan struct{})
+	release := make(chan struct{})
+	cmd, _ := b.Subscribe("key", nil, func(ctx context.Context, send func([]string)) error {
+		send([]string{"old"})
+		close(started)
+		<-release
+		send([]string{"late"})
+		return ctx.Err()
+	}, wrapNoop)
+	<-started
+	b.mu.Lock()
+	old := b.streams["key"]
+	b.mu.Unlock()
+	b.Reset()
+	b.Set("key", []string{"new"})
+	close(release)
+	if msg := cmd(); msg != nil {
+		t.Fatalf("received old response: %v", msg)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		b.mu.Lock()
+		done := old.subs == nil && old.items == nil
+		b.mu.Unlock()
+		if done {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("finished stream kept buffered rows")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	got, ok := b.Get("key")
+	if !ok || len(got) != 1 || got[0] != "new" {
+		t.Fatalf("stale worker replaced cache: %v", got)
+	}
+}

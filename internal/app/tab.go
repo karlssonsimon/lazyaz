@@ -126,22 +126,22 @@ type sharedBrokers struct {
 // bindRegistry wires r into every broker so activity tracking is
 // automatic. Called once at app startup.
 func (b *sharedBrokers) bindRegistry(r *activity.Registry) {
-	b.subscriptions.SetRegistry(r)
-	b.blobAccounts.SetRegistry(r)
-	b.blobContainers.SetRegistry(r)
-	b.blobs.SetRegistry(r)
-	b.sbNamespaces.SetRegistry(r)
-	b.sbEntities.SetRegistry(r)
-	b.sbTopicSubs.SetRegistry(r)
-	b.kvVaults.SetRegistry(r)
-	b.kvSecrets.SetRegistry(r)
-	b.kvVersions.SetRegistry(r)
-	b.kvCerts.SetRegistry(r)
-	b.kvCertVersions.SetRegistry(r)
-	b.kvKeys.SetRegistry(r)
-	b.kvKeyVersions.SetRegistry(r)
-	b.acStores.SetRegistry(r)
-	b.acSettings.SetRegistry(r)
+	b.subscriptions.SetRegistry(r, "Subscriptions")
+	b.blobAccounts.SetRegistry(r, "Storage accounts")
+	b.blobContainers.SetRegistry(r, "Containers")
+	b.blobs.SetRegistry(r, "Blobs")
+	b.sbNamespaces.SetRegistry(r, "Service Bus namespaces")
+	b.sbEntities.SetRegistry(r, "Queues and topics")
+	b.sbTopicSubs.SetRegistry(r, "Topic subscriptions")
+	b.kvVaults.SetRegistry(r, "Key vaults")
+	b.kvSecrets.SetRegistry(r, "Secrets")
+	b.kvVersions.SetRegistry(r, "Secret versions")
+	b.kvCerts.SetRegistry(r, "Certificates")
+	b.kvCertVersions.SetRegistry(r, "Certificate versions")
+	b.kvKeys.SetRegistry(r, "Keys")
+	b.kvKeyVersions.SetRegistry(r, "Key versions")
+	b.acStores.SetRegistry(r, "Configuration stores")
+	b.acSettings.SetRegistry(r, "Settings")
 }
 
 // resetAll cancels all active streams and clears all cached data.

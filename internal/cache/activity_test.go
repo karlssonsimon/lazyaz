@@ -7,39 +7,25 @@ import (
 	"github.com/karlssonsimon/lazyaz/internal/activity"
 )
 
-func TestBrokerActivityAdapterSnapshotReflectsStreamInfo(t *testing.T) {
-	broker := NewBroker[string](NewMap[string](), func(s string) string { return s })
-	broker.Set("key-a", []string{"one", "two", "three"})
-
-	info := StreamInfo{
-		Key:       "key-a",
-		Status:    StreamDone,
-		Items:     3,
-		Subs:      0,
-		StartedAt: time.Unix(100, 0),
-		EndedAt:   time.Unix(105, 0),
+func TestFetchActivityBelongsToOneStream(t *testing.T) {
+	b := NewBroker(NewMap[string](), func(s string) string { return s })
+	key := "sub\x00container"
+	old := &stream[string]{status: StreamDone, itemCount: 3, endedAt: time.Now()}
+	current := &stream[string]{status: StreamActive}
+	b.streams[key] = current
+	a := newFetchActivity(b, "Blobs", key, old)
+	if a.Kind() != activity.KindFetch || a.Title() != "Blobs · sub > container" {
+		t.Fatal("wrong fetch label")
 	}
-	a := NewBrokerActivityAdapter(broker, info)
-
-	if a.Kind() != activity.KindFetch {
-		t.Fatalf("want KindFetch, got %v", a.Kind())
+	if a.ID() == newFetchActivity(b, "Blobs", key, current).ID() {
+		t.Fatal("refresh reused activity ID")
 	}
-	if a.ID() != "fetch:key-a" {
-		t.Fatalf("want id fetch:key-a, got %q", a.ID())
+	a.Cancel()
+	if current.status != StreamActive {
+		t.Fatal("cancelled a later refresh")
 	}
-	// Note: Snapshot re-queries the broker's current state. Since our
-	// seeded stream isn't actually tracked in broker.streams, Snapshot
-	// returns StatusCancelled per the "stream vanished" fallback. We
-	// test the "happy path" in an integration-ish fashion below.
-}
-
-func TestBrokerActivityAdapterTitleFromKey(t *testing.T) {
-	broker := NewBroker[string](NewMap[string](), func(s string) string { return s })
-	info := StreamInfo{Key: "blobs\x00sub-id\x00account\x00container"}
-	a := NewBrokerActivityAdapter(broker, info)
-	title := a.Title()
-	want := "blobs > sub-id > account > container"
-	if title != want {
-		t.Fatalf("want title %q, got %q", want, title)
+	got := a.Snapshot()
+	if got.Status != activity.StatusDone || got.Items != 3 || got.FinishedAt != old.endedAt {
+		t.Fatalf("history changed: %+v", got)
 	}
 }

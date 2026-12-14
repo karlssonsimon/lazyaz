@@ -144,12 +144,9 @@ func (r *Registry) Cleanup() {
 
 func (r *Registry) notify() {
 	r.mu.Lock()
-	subs := make([]chan Event, 0, len(r.subs))
+	defer r.mu.Unlock()
+	// Unsubscribe closes channels under this same lock. Sends never block.
 	for _, c := range r.subs {
-		subs = append(subs, c)
-	}
-	r.mu.Unlock()
-	for _, c := range subs {
 		select {
 		case c <- Event{}:
 		default:

@@ -197,3 +197,20 @@ func drain(ch <-chan Event) {
 		}
 	}
 }
+
+func TestConcurrentUnsubscribeAndNotify(t *testing.T) {
+	r := NewRegistry()
+	_, stop := r.Events()
+	defer stop()
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for range 1000 {
+			r.notify()
+		}
+	})
+	for range 1000 {
+		_, cancel := r.Events()
+		cancel()
+	}
+	wg.Wait()
+}

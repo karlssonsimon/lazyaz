@@ -52,7 +52,7 @@ type StreamInfo struct {
 // stream is the internal state for one in-flight (or recently completed)
 // keyed fetch. The broker's mutex protects all fields.
 type stream[T any] struct {
-	ctx       context.Context
+	itemCount int
 	cancel    context.CancelFunc
 	status    StreamStatus
 	items     []T // latest merged snapshot
@@ -63,7 +63,7 @@ type stream[T any] struct {
 
 	// activityUnreg removes the broker-adapter activity from the
 	// registry. Set when a new stream is created if a registry is
-	// configured; nil otherwise. Called once when the stream ends.
+	// configured. Reset removes the tracked activity after login.
 	activityUnreg func()
 }
 
@@ -82,6 +82,8 @@ type Broker[T any] struct {
 	streams  map[string]*stream[T]
 	nextSub  atomic.Int64
 	registry *activity.Registry
+	label    string
+	reset    chan struct{}
 }
 
 // NewBroker creates a Broker backed by the given Store. keyOf returns
@@ -92,17 +94,19 @@ func NewBroker[T any](store Store[T], keyOf func(T) string) *Broker[T] {
 		store:   store,
 		keyOf:   keyOf,
 		streams: make(map[string]*stream[T]),
+		reset:   make(chan struct{}),
 	}
 }
 
 // SetRegistry wires this broker to an activity.Registry. Once set,
-// every new stream gets a BrokerActivityAdapter registered on Subscribe
-// and unregistered when the stream terminates. Safe to call more than
+// every new stream gets a fetch activity registered on Subscribe
+// and retained in history after completion. Safe to call more than
 // once but typically called once at app startup.
-func (b *Broker[T]) SetRegistry(r *activity.Registry) {
+func (b *Broker[T]) SetRegistry(r *activity.Registry, label string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.registry = r
+	b.label = label
 }
 
 // Get returns cached items from the underlying store.
@@ -128,7 +132,7 @@ func (b *Broker[T]) Streams() []StreamInfo {
 		out = append(out, StreamInfo{
 			Key:       key,
 			Status:    s.status,
-			Items:     len(s.items),
+			Items:     s.itemCount,
 			Subs:      len(s.subs),
 			StartedAt: s.startedAt,
 			EndedAt:   s.endedAt,
@@ -142,9 +146,13 @@ func (b *Broker[T]) Streams() []StreamInfo {
 // is preserved in the store and subscribers receive a final Done page.
 // No-op if the key has no active stream.
 func (b *Broker[T]) Cancel(key string) {
+	b.cancelStream(key, nil)
+}
+
+func (b *Broker[T]) cancelStream(key string, expected *stream[T]) {
 	b.mu.Lock()
 	s, ok := b.streams[key]
-	if !ok || s.status != StreamActive {
+	if !ok || s.status != StreamActive || (expected != nil && expected != s) {
 		b.mu.Unlock()
 		return
 	}
@@ -179,6 +187,7 @@ func (b *Broker[T]) Subscribe(
 	ch := make(chan Page[T], 4)
 
 	b.mu.Lock()
+	reset := b.reset
 	s, exists := b.streams[key]
 
 	if exists && s.status == StreamActive {
@@ -187,27 +196,26 @@ func (b *Broker[T]) Subscribe(
 		// Send catch-up snapshot. The channel is fresh, so this never
 		// blocks; pushPage keeps it safe regardless.
 		snapshot := append([]T(nil), s.items...)
-		b.mu.Unlock()
 		pushPage(ch, Page[T]{Key: key, Items: snapshot, Done: false})
-		return b.recv(key, subID, ch, wrapMsg), subID
+		b.mu.Unlock()
+		return b.recv(reset, ch, wrapMsg), subID
 	}
 
 	// Start new stream. Clean up any finished stream for this key.
 	ctx, cancel := context.WithCancel(context.Background())
 	s = &stream[T]{
-		ctx:       ctx,
 		cancel:    cancel,
 		status:    StreamActive,
 		subs:      map[int64]chan Page[T]{subID: ch},
 		startedAt: time.Now(),
 	}
-	registry := b.registry
+	registry, label := b.registry, b.label
 	b.streams[key] = s
 	b.mu.Unlock()
 
 	var unreg func()
 	if registry != nil {
-		adapter := NewBrokerActivityAdapter(b, StreamInfo{Key: key, Status: StreamActive, StartedAt: s.startedAt})
+		adapter := newFetchActivity(b, label, key, s)
 		unreg = registry.Register(adapter)
 	}
 
@@ -223,7 +231,7 @@ func (b *Broker[T]) Subscribe(
 
 	safego.Go(func() { b.worker(ctx, key, seed, fetchFn, s) })
 
-	return b.recv(key, subID, ch, wrapMsg), subID
+	return b.recv(reset, ch, wrapMsg), subID
 }
 
 // worker runs the fetch on a background goroutine and fans out
@@ -257,6 +265,12 @@ func (b *Broker[T]) worker(
 
 	emit := func(items []T, done bool, err error) {
 		b.mu.Lock()
+		// Reset or a new subscription can replace a cancelled worker
+		// before its last page arrives. Only the current stream owns the cache.
+		if b.streams[key] == s {
+			b.store.Set(key, items)
+		}
+		s.itemCount = len(items)
 		s.items = items
 		if done {
 			if err != nil && s.status == StreamActive {
@@ -271,17 +285,19 @@ func (b *Broker[T]) worker(
 			// fetches stay visible in the Activity overlay, matching
 			// how upload activities linger.
 		}
-		// Copy subscriber map under lock — iterate outside.
-		subs := make(map[int64]chan Page[T], len(s.subs))
-		for id, ch := range s.subs {
-			subs[id] = ch
-		}
-		b.mu.Unlock()
-
+		// A nonblocking push under the lock orders each subscriber's
+		// initial snapshot before any later page, including Done.
 		page := Page[T]{Key: key, Items: items, Done: done, Err: err}
-		for _, ch := range subs {
+		for _, ch := range s.subs {
 			pushPage(ch, page)
 		}
+		if done {
+			// History needs only the final count. Abandoned subscribers can
+			// otherwise retain several complete copies of a large list.
+			s.items = nil
+			s.subs = nil
+		}
+		b.mu.Unlock()
 		lastFlush = time.Now()
 	}
 
@@ -298,36 +314,23 @@ func (b *Broker[T]) worker(
 		session.Apply(items)
 		if lastFlush.IsZero() || time.Since(lastFlush) >= CoalesceInterval {
 			snapshot := append([]T(nil), session.Items()...)
-			b.mu.Lock()
-			b.store.Set(key, snapshot)
-			b.mu.Unlock()
 			emit(snapshot, false, nil)
 		}
 	}
 
 	err := fetchFn(idleCtx, send)
 
-	// If cancelled via broker.Cancel, ctx is done and status is already
-	// set. Emit final snapshot so subscribers see Done.
+	// Cancellation keeps the partial merge, including cached rows
+	// that the server hasn't returned yet.
 	if ctx.Err() != nil {
-		b.mu.Lock()
-		snapshot := append([]T(nil), session.Items()...)
-		b.store.Set(key, snapshot)
-		b.mu.Unlock()
-		emit(snapshot, true, nil)
+		emit(session.Items(), true, nil)
 		return
 	}
-
-	var final []T
-	if err == nil {
-		final = session.Finalize()
-	} else {
-		final = append([]T(nil), session.Items()...)
+	if err != nil {
+		emit(session.Items(), true, err)
+		return
 	}
-	b.mu.Lock()
-	b.store.Set(key, final)
-	b.mu.Unlock()
-	emit(final, true, err)
+	emit(session.Finalize(), true, nil)
 }
 
 // pushPage delivers a page without ever blocking the producer: when the
@@ -359,18 +362,25 @@ func pushPage[T any](ch chan Page[T], page Page[T]) {
 // subscriber's channel: each delivered page carries a Next cmd that
 // waits for the following page, until the final Done page.
 func (b *Broker[T]) recv(
-	key string,
-	subID int64,
+	reset <-chan struct{},
 	ch <-chan Page[T],
 	wrapMsg func(Page[T]) tea.Msg,
 ) tea.Cmd {
 	return func() tea.Msg {
-		page, ok := <-ch
-		if !ok {
+		var page Page[T]
+		select {
+		case <-reset:
 			return nil
+		case page = <-ch:
+		}
+		// Reset may have raced a buffered page from a previous login.
+		select {
+		case <-reset:
+			return nil
+		default:
 		}
 		if !page.Done {
-			page.Next = b.recv(key, subID, ch, wrapMsg)
+			page.Next = b.recv(reset, ch, wrapMsg)
 		}
 		return wrapMsg(page)
 	}
@@ -393,6 +403,8 @@ func (b *Broker[T]) Reset() {
 			s.activityUnreg = nil
 		}
 	}
+	close(b.reset)
+	b.reset = make(chan struct{})
 	b.streams = make(map[string]*stream[T])
 	b.store.Clear()
 	b.mu.Unlock()
