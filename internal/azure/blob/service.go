@@ -439,7 +439,9 @@ func saveDownload(root *os.Root, path string, write func(*os.File) error) error 
 		return fmt.Errorf("create download directory: %w", err)
 	}
 	temp := filepath.Join(dir, ".lazyaz-"+rand.Text()+".part")
-	file, err := root.OpenFile(temp, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+	// The rename keeps the temporary file's mode, so create it with the
+	// permissions the umask gives any other new file.
+	file, err := root.OpenFile(temp, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o666)
 	if err != nil {
 		return fmt.Errorf("create temporary download: %w", err)
 	}

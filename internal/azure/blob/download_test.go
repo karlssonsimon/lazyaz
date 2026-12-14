@@ -59,3 +59,33 @@ func TestSaveDownloadRejectsExternalDirectory(t *testing.T) {
 		t.Fatal("accepted external directory")
 	}
 }
+
+// A download gets the permissions of any other file the user creates,
+// so the comparison file picks up the same umask.
+func TestSaveDownloadUsesDefaultPermissions(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	plain, err := os.Create(filepath.Join(dir, "plain"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain.Close()
+	if err := saveDownload(root, "file", func(*os.File) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	want, err := root.Stat("plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := root.Stat("file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Mode().Perm() != want.Mode().Perm() {
+		t.Fatalf("download mode %v, want %v", got.Mode().Perm(), want.Mode().Perm())
+	}
+}
