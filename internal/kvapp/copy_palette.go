@@ -117,7 +117,6 @@ func copySecretValues(ctx context.Context, read func(context.Context, keyvault.V
 		if err != nil {
 			return err
 		}
-		defer clear(data)
 		text = string(data)
 	} else {
 		value, err := read(ctx, vault, names[0], version)
