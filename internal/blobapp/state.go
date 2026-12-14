@@ -507,7 +507,7 @@ func (m *Model) applyScheme(scheme ui.Scheme) {
 func (m *Model) rehighlightPreview() {
 	// A window on its way was highlighted with the styles in force when
 	// it was requested.
-	m.preview.restyle = m.preview.loading
+	m.preview.restyle = m.preview.windowRead != nil
 	if !m.preview.open || len(m.preview.windowData) == 0 {
 		return
 	}

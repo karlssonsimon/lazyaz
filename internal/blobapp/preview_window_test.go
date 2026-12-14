@@ -320,7 +320,7 @@ func TestPreviewScrollsWhileWindowIsInFlight(t *testing.T) {
 		}
 		d.key("ctrl+d")
 	}
-	request := d.m.preview.requestID
+	request := d.m.preview.windowRead
 
 	top := d.topLine()
 	for i := 0; i < 200; i++ {
@@ -330,8 +330,8 @@ func TestPreviewScrollsWhileWindowIsInFlight(t *testing.T) {
 		}
 		top++
 	}
-	if d.m.preview.requestID != request {
-		t.Errorf("keypresses restarted the window request %d times", d.m.preview.requestID-request)
+	if d.m.preview.windowRead != request {
+		t.Error("keypresses restarted the window request")
 	}
 
 	d.settle()
@@ -1034,5 +1034,44 @@ func TestRefreshPreviewRereadsPropertiesAndClampsCursor(t *testing.T) {
 	p := d.m.preview
 	if string(p.windowData) != "new" || p.blobSize != 3 || p.cursor >= 3 || d.windows != 2 {
 		t.Fatalf("refreshed %q size=%d cursor=%d loads=%d", p.windowData, p.blobSize, p.cursor, d.windows)
+	}
+}
+
+func TestRefreshAndCloseCancelPreviewReads(t *testing.T) {
+	d := openTestPreview(t, "data.txt", []byte("a x"))
+	d.key("/", "x", "enter")
+	scan := d.m.preview.search.scan
+	d.m, _ = d.m.refreshPreview()
+	if scan == nil || !errors.Is(scan.ctx.Err(), context.Canceled) {
+		t.Fatal("refresh did not cancel the search")
+	}
+	window := d.m.preview.windowRead
+	d.m.CloseTab()
+	if window == nil || !errors.Is(window.ctx.Err(), context.Canceled) {
+		t.Fatal("closing the tab did not cancel the window load")
+	}
+}
+
+func TestLateFormatCannotReplaceReopenedBlob(t *testing.T) {
+	d := openTestPreview(t, "data.json", []byte(minifiedJSON))
+	d.m.preview.windowData = nil
+	d.m, _ = d.m.togglePreviewFormat()
+	old := d.m.preview.formatRead
+	if old == nil {
+		t.Fatal("expected a format fetch")
+	}
+	d.m.resetPreviewState()
+	d.m, _ = d.m.loadPreviewAt(blob.BlobEntry{Name: "data.json", Size: 10}, d.blob, 0)
+	d.m, _ = d.m.handlePreviewFormatFetched(previewFormatFetchedMsg{read: old, data: []byte(minifiedJSON)})
+	if old.ctx.Err() == nil || d.m.preview.formatted || !d.m.Loading {
+		t.Fatal("previous format request affected the reopened preview")
+	}
+}
+
+func TestWholeBlobRejectsChangedSize(t *testing.T) {
+	for _, data := range []string{"ab", "abcd"} {
+		if _, err := readWholeBlob(t.Context(), newFakeBlob([]byte(data)), 3); err == nil {
+			t.Errorf("accepted changed blob %q", data)
+		}
 	}
 }

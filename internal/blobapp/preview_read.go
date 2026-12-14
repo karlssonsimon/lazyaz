@@ -2,6 +2,7 @@ package blobapp
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -33,4 +34,19 @@ func (m *Model) stopRead(slot **blobRead) {
 
 func (m *Model) stopPreviewReads() {
 	m.stopRead(&m.preview.search.scan)
+	m.stopRead(&m.preview.windowRead)
+	m.stopRead(&m.preview.formatRead)
+	m.stopRead(&m.preview.lineRead)
+}
+
+// Request one extra byte so growth since the listing is visible too.
+func readWholeBlob(ctx context.Context, reader rangeReader, size int64) ([]byte, error) {
+	data, err := reader.ReadBlobRange(ctx, 0, size+1)
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) != size {
+		return nil, errors.New("blob size changed, refresh and retry")
+	}
+	return data, nil
 }

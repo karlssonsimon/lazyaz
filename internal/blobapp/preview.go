@@ -24,22 +24,15 @@ type previewState struct {
 	windowData  []byte
 	lineStarts  []int
 	rendered    string
-	requestID   int
+	formatRead  *blobRead
 	viewport    viewport.Model
 	search      previewSearchState
 
 	// source reads the open blob; nil when there is nothing to read from.
 	source previewSource
-	// openSeq identifies this opening of a blob, so results that arrive
-	// after the preview has moved on to another one can be told apart.
-	openSeq int
-	// loading is true while a window request is in flight, for the raw
-	// byte range [loadStart, loadEnd). loadSpinner is the spinner it
-	// raised, 0 for a window fetched ahead of the view.
-	loading     bool
-	loadStart   int64
-	loadEnd     int64
-	loadSpinner int
+	// The pending window covers the raw byte range [loadStart, loadEnd).
+	windowRead         *blobRead
+	loadStart, loadEnd int64
 	// restyle marks a theme change made while a window was loading: its
 	// highlighting was baked with the previous styles.
 	restyle bool
@@ -53,8 +46,8 @@ type previewState struct {
 	lineBaseKnown bool
 	// lineAnchor is the last position whose line was learned outside the
 	// window: where a search landed, or where a count finished.
-	lineAnchor    previewLineAnchor
-	countingLines bool
+	lineAnchor previewLineAnchor
+	lineRead   *blobRead
 	// decoded means the window is the whole blob converted from UTF-16,
 	// held in memory; its offsets are not the blob's.
 	decoded bool
@@ -96,9 +89,7 @@ const previewGutterMinDigits = 3
 
 func (m *Model) resetPreviewState() {
 	m.stopPreviewReads()
-	openSeq := m.preview.openSeq
 	m.preview = newPreviewState()
-	m.preview.openSeq = openSeq
 	m.vimr.Clear()
 	if m.focus == previewPane {
 		m.transitionTo(blobsPane, false)
@@ -145,7 +136,6 @@ func (m Model) loadPreviewAt(b blob.BlobEntry, source previewSource, cursor int6
 	m.stopPreviewReads()
 	m.preview.open = true
 	m.preview.source = source
-	m.preview.openSeq++
 	m.preview.blobName = b.Name
 	m.preview.blobSize = b.Size
 	m.preview.contentType = b.ContentType
@@ -160,13 +150,10 @@ func (m Model) loadPreviewAt(b blob.BlobEntry, source previewSource, cursor int6
 	m.preview.windowData = nil
 	m.preview.windowAnchor = 0
 	m.preview.lineStarts = nil
-	m.preview.loading = false
-	m.preview.loadSpinner = 0
 	m.preview.restyle = false
 	m.preview.lineBase = 0
 	m.preview.lineBaseKnown = false
 	m.preview.lineAnchor = previewLineAnchor{}
-	m.preview.countingLines = false
 	m.preview.formatted = false
 	m.preview.formatKind = ""
 	m.preview.rawStash = nil

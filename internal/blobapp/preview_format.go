@@ -1,7 +1,6 @@
 package blobapp
 
 import (
-	"context"
 	"fmt"
 
 	"github.com/karlssonsimon/lazyaz/internal/appshell"
@@ -39,10 +38,9 @@ type previewRawStash struct {
 
 // previewFormatFetchedMsg carries the whole blob fetched for formatting.
 type previewFormatFetchedMsg struct {
-	requestID int
-	blobName  string
-	data      []byte
-	err       error
+	read *blobRead
+	data []byte
+	err  error
 }
 
 // togglePreviewFormat is =: format in memory, or restore the raw view
@@ -75,39 +73,29 @@ func (m Model) togglePreviewFormat() (Model, tea.Cmd) {
 		m.Notify(appshell.LevelError, "Formatting needs the whole blob and no service is available")
 		return m, nil
 	}
-	// The bump orphans a window load in flight: it must not land on top
-	// of the formatted document.
-	m.preview.requestID++
-	m.preview.loading = false
-	m.preview.loadSpinner = 0
+	m.stopRead(&m.preview.formatRead)
 	m.StartLoading(previewPane, fmt.Sprintf("Fetching %s to format", m.preview.blobName))
-	return m, tea.Batch(m.Spinner.Tick, formatFetchCmd(m.preview.source, m.preview.blobName, m.preview.blobSize, m.preview.requestID))
+	m.preview.formatRead = newBlobRead(searchScanTimeout, m.LoadingSpinnerID)
+	return m, tea.Batch(m.Spinner.Tick, formatFetchCmd(m.preview.source, m.preview.blobSize, m.preview.formatRead))
 }
 
-func formatFetchCmd(reader rangeReader, blobName string, size int64, requestID int) tea.Cmd {
+func formatFetchCmd(reader rangeReader, size int64, read *blobRead) tea.Cmd {
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), searchScanTimeout)
-		defer cancel()
-		data, err := reader.ReadBlobRange(ctx, 0, size)
-		return previewFormatFetchedMsg{
-			requestID: requestID,
-			blobName:  blobName,
-			data:      data,
-			err:       err,
-		}
+		defer read.cancel()
+		data, err := readWholeBlob(read.ctx, reader, size)
+		return previewFormatFetchedMsg{read: read, data: data, err: err}
 	}
 }
 
 func (m Model) handlePreviewFormatFetched(msg previewFormatFetchedMsg) (Model, tea.Cmd) {
-	if !m.preview.open || msg.blobName != m.preview.blobName || msg.requestID != m.preview.requestID {
+	if msg.read == nil || msg.read != m.preview.formatRead {
 		return m, nil
 	}
-	m.ClearLoading()
+	m.stopRead(&m.preview.formatRead)
 	if msg.err != nil {
-		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelError, fmt.Sprintf("Fetch for formatting failed: %s", msg.err.Error()))
+		m.Notify(appshell.LevelError, fmt.Sprintf("Fetch for formatting failed: %s", msg.err.Error()))
 		return m, nil
 	}
-	m.DismissSpinner(m.LoadingSpinnerID)
 	return m.applyPreviewFormat(msg.data)
 }
 
@@ -122,6 +110,9 @@ func (m Model) applyPreviewFormat(raw []byte) (Model, tea.Cmd) {
 		return m, nil
 	}
 
+	// A late raw window or line count cannot apply to the formatted text.
+	m.stopRead(&m.preview.windowRead)
+	m.stopRead(&m.preview.lineRead)
 	m.preview.rawStash = &previewRawStash{
 		windowStart: m.preview.windowStart,
 		windowData:  m.preview.windowData,

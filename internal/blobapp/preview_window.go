@@ -87,13 +87,11 @@ type previewLoadRequest struct {
 	// decoded from UTF-16.
 	decodeLimit int64
 	styles      ui.Styles
-	openSeq     int
-	requestID   int
+	read        *blobRead
 }
 
 type previewWindowLoadedMsg struct {
-	openSeq     int
-	requestID   int
+	read        *blobRead
 	account     blob.Account
 	container   string
 	blobName    string
@@ -114,10 +112,10 @@ type previewWindowLoadedMsg struct {
 
 // previewLinesCountedMsg reports that line newlines precede offset.
 type previewLinesCountedMsg struct {
-	openSeq int
-	offset  int64
-	line    int
-	err     error
+	read   *blobRead
+	offset int64
+	line   int
+	err    error
 }
 
 // previewWindowAround returns the byte range of the window for a cursor:
@@ -192,12 +190,11 @@ func cutWindowToLongLine(data []byte, start, cursor int64) ([]byte, int64) {
 // enough to drop frames, so it is done here rather than in Update.
 func loadPreviewWindowCmd(req previewLoadRequest) tea.Cmd {
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		defer cancel()
+		ctx := req.read.ctx
+		defer req.read.cancel()
 
 		msg := previewWindowLoadedMsg{
-			openSeq:     req.openSeq,
-			requestID:   req.requestID,
+			read:        req.read,
 			account:     req.account,
 			container:   req.container,
 			blobName:    req.blobName,
@@ -272,8 +269,9 @@ func (m Model) requestPreviewWindow() (Model, tea.Cmd) {
 		return m, nil
 	}
 
-	m.preview.requestID++
-	m.preview.loading = true
+	m.stopRead(&m.preview.windowRead)
+	m.stopRead(&m.preview.formatRead)
+	m.preview.windowRead = newBlobRead(60*time.Second, 0)
 	windowBytes := m.previewWindowSize()
 	start, count := previewWindowAround(m.preview.blobSize, m.preview.cursor, windowBytes)
 	m.preview.loadStart = start
@@ -295,18 +293,16 @@ func (m Model) requestPreviewWindow() (Model, tea.Cmd) {
 		windowBytes: windowBytes,
 		decodeLimit: m.formatBudget,
 		styles:      m.Styles,
-		openSeq:     m.preview.openSeq,
-		requestID:   m.preview.requestID,
+		read:        m.preview.windowRead,
 	})
 
 	// A window fetched ahead of the view is not something to wait for;
 	// only a cursor with nothing loaded under it gets the spinner.
 	if m.previewHoldsCursor() {
-		m.preview.loadSpinner = 0
 		return m, cmd
 	}
 	m.StartLoading(previewPane, fmt.Sprintf("Loading preview for %s", m.preview.blobName))
-	m.preview.loadSpinner = m.LoadingSpinnerID
+	m.preview.windowRead.spinner = m.LoadingSpinnerID
 	return m, tea.Batch(m.Spinner.Tick, cmd)
 }
 
@@ -361,7 +357,7 @@ func (m Model) previewNeedsWindow() bool {
 		return false
 	}
 	cursor := m.preview.cursor
-	if m.preview.loading && cursor >= m.preview.loadStart && cursor < m.preview.loadEnd {
+	if m.preview.windowRead != nil && cursor >= m.preview.loadStart && cursor < m.preview.loadEnd {
 		// What is on its way already covers the cursor.
 		return false
 	}
@@ -395,7 +391,7 @@ func (m Model) previewNeedsWindow() bool {
 // far past the cursor on both sides and follows it, so this happens next
 // to a line too long to be loaded whole, or inside one.
 func (m Model) previewAtWindowEdge(line, delta int) bool {
-	if m.preview.source == nil || m.preview.loading || !m.previewHoldsCursor() {
+	if m.preview.source == nil || m.preview.windowRead != nil || !m.previewHoldsCursor() {
 		return false
 	}
 	if delta > 0 {
@@ -442,28 +438,12 @@ func (m Model) handlePreviewWindowLoaded(msg previewWindowLoadedMsg) (Model, tea
 	if !sameAccount(m.currentAccount, msg.account) || m.containerName != msg.container || m.preview.blobName != msg.blobName {
 		return m, nil
 	}
-	if msg.openSeq != m.preview.openSeq || msg.requestID != m.preview.requestID {
+	if msg.read == nil || msg.read != m.preview.windowRead {
 		return m, nil
 	}
-
-	m.preview.loading = false
-
-	// Another operation may have taken over the pane's spinner while
-	// this window loaded; only the load's own spinner is its to clear.
-	spinner := m.preview.loadSpinner
-	m.preview.loadSpinner = 0
-	ownsSpinner := spinner != 0 && m.Loading && m.LoadingSpinnerID == spinner
-	if ownsSpinner {
-		m.ClearLoading()
-	}
-
+	m.stopRead(&m.preview.windowRead)
 	if msg.err != nil {
-		text := fmt.Sprintf("Failed to load preview for %s: %s", msg.blobName, msg.err.Error())
-		if ownsSpinner {
-			m.ResolveSpinner(spinner, appshell.LevelError, text)
-		} else {
-			m.Notify(appshell.LevelError, text)
-		}
+		m.Notify(appshell.LevelError, fmt.Sprintf("Failed to load preview for %s: %s", msg.blobName, msg.err.Error()))
 		// A jump whose window never arrived leaves the cursor pointing
 		// at bytes that are not loaded. Put it back where the view is.
 		if len(m.preview.lineStarts) > 0 && !m.previewHoldsCursor() {
@@ -472,10 +452,6 @@ func (m Model) handlePreviewWindowLoaded(msg previewWindowLoadedMsg) (Model, tea
 		}
 		return m, nil
 	}
-	if ownsSpinner {
-		m.DismissSpinner(spinner)
-	}
-
 	docSize := msg.blobSize
 	if msg.decoded {
 		docSize = int64(len(msg.data))
@@ -645,7 +621,7 @@ func (m Model) resolvePreviewLineBase() (Model, tea.Cmd) {
 		return m, nil
 	}
 
-	if m.preview.countingLines || m.preview.source == nil {
+	if m.preview.lineRead != nil || m.preview.source == nil {
 		return m, nil
 	}
 	from, fromLine := int64(0), 0
@@ -655,16 +631,16 @@ func (m Model) resolvePreviewLineBase() (Model, tea.Cmd) {
 	if start-from > min(m.searchScanBudget, previewLineCountBudget) {
 		return m, nil
 	}
-	m.preview.countingLines = true
-	return m, countLinesCmd(m.preview.source, from, fromLine, start, m.preview.openSeq)
+	m.preview.lineRead = newBlobRead(searchScanTimeout, 0)
+	return m, countLinesCmd(m.preview.source, from, fromLine, start, m.preview.lineRead)
 }
 
 // countLinesCmd counts the newlines in [from, to), given that fromLine
 // of them precede from.
-func countLinesCmd(reader rangeReader, from int64, fromLine int, to int64, openSeq int) tea.Cmd {
+func countLinesCmd(reader rangeReader, from int64, fromLine int, to int64, read *blobRead) tea.Cmd {
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), searchScanTimeout)
-		defer cancel()
+		ctx := read.ctx
+		defer read.cancel()
 
 		line := fromLine
 		for pos := from; pos < to; {
@@ -674,23 +650,23 @@ func countLinesCmd(reader rangeReader, from int64, fromLine int, to int64, openS
 			}
 			data, err := reader.ReadBlobRange(ctx, pos, count)
 			if err != nil {
-				return previewLinesCountedMsg{openSeq: openSeq, err: err}
+				return previewLinesCountedMsg{read: read, err: err}
 			}
 			if len(data) == 0 {
-				return previewLinesCountedMsg{openSeq: openSeq, err: errors.New("the blob returned no data")}
+				return previewLinesCountedMsg{read: read, err: errors.New("the blob returned no data")}
 			}
 			line += bytes.Count(data, newline)
 			pos += int64(len(data))
 		}
-		return previewLinesCountedMsg{openSeq: openSeq, offset: to, line: line}
+		return previewLinesCountedMsg{read: read, offset: to, line: line}
 	}
 }
 
 func (m Model) handlePreviewLinesCounted(msg previewLinesCountedMsg) (Model, tea.Cmd) {
-	if !m.preview.open || msg.openSeq != m.preview.openSeq {
+	if msg.read == nil || msg.read != m.preview.lineRead {
 		return m, nil
 	}
-	m.preview.countingLines = false
+	m.stopRead(&m.preview.lineRead)
 	if msg.err != nil {
 		// Line numbers are a courtesy; the gutter stays unnumbered.
 		return m, nil
