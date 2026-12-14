@@ -171,6 +171,7 @@ type Model struct {
 	copyOverlay    ui.CopyOverlay
 	actionMenu     actionMenuState
 	preview        previewState
+	pendingYank    *blobRead
 	textSelection  ui.TextSelection
 
 	// downloadDir is the resolved root directory under which marked
@@ -299,12 +300,6 @@ type moreBlobsLoadedMsg struct {
 	newBlobs   []blob.BlobEntry
 	nextMarker string
 	err        error
-}
-
-type blobContentClipboardMsg struct {
-	blobName string
-	content  string
-	err      error
 }
 
 type blobsDownloadedMsg struct {

@@ -1,9 +1,10 @@
 package blobapp
 
 import (
-	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/karlssonsimon/lazyaz/internal/appshell"
@@ -244,6 +245,7 @@ func (m Model) yankToTop() (Model, tea.Cmd) {
 
 // yankDoneMsg carries a streamed yank back to Update.
 type yankDoneMsg struct {
+	read *blobRead
 	text string
 	err  error
 }
@@ -284,36 +286,76 @@ func (m Model) yankByteRange(lo, hi int64) (Model, tea.Cmd) {
 		m.Notify(appshell.LevelError, "Selection reaches outside the loaded window and no service is available")
 		return m, nil
 	}
+	m.stopRead(&m.pendingYank)
 	m.StartLoading(previewPane, fmt.Sprintf("Yanking %s", humanSize(hi-lo)))
-	return m, tea.Batch(m.Spinner.Tick, yankRangeCmd(m.preview.source, lo, hi))
+	m.pendingYank = newBlobRead(searchScanTimeout, m.LoadingSpinnerID)
+	return m, tea.Batch(m.Spinner.Tick, yankRangeCmd(m.pendingYank, m.preview.source, lo, hi))
 }
 
-func yankRangeCmd(reader rangeReader, lo, hi int64) tea.Cmd {
+func yankRangeCmd(read *blobRead, reader rangeReader, lo, hi int64) tea.Cmd {
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), searchScanTimeout)
-		defer cancel()
-		data, err := reader.ReadBlobRange(ctx, lo, hi-lo)
+		defer read.cancel()
+		data, err := reader.ReadBlobRange(read.ctx, lo, hi-lo)
 		if err != nil {
-			return yankDoneMsg{err: err}
+			return yankDoneMsg{read: read, err: err}
 		}
-		return yankDoneMsg{text: string(data)}
+		if int64(len(data)) != hi-lo {
+			return yankDoneMsg{read: read, err: errors.New("incomplete selection, refresh and retry")}
+		}
+		return yankDoneMsg{read: read, text: string(data)}
 	}
+}
+
+const blobCopyLimit = 5 << 20
+
+func (m Model) yankBlobContent() (Model, tea.Cmd) {
+	item, ok := m.blobsList.SelectedItem().(blobItem)
+	if !ok || item.blob.IsPrefix {
+		return m, nil
+	}
+	if item.blob.Size <= 0 {
+		m.Notify(appshell.LevelInfo, "Blob is empty")
+		return m, nil
+	}
+	if item.blob.Size >= blobCopyLimit {
+		m.Notify(appshell.LevelError, "Blob too large to yank (must be < 5 MB)")
+		return m, nil
+	}
+	reader := serviceRangeReader{svc: m.service, account: m.currentAccount, container: m.containerName, blobName: item.blob.Name}
+	m.stopRead(&m.pendingYank)
+	m.StartLoading(blobsPane, fmt.Sprintf("Downloading %s...", item.blob.Name))
+	read := newBlobRead(30*time.Second, m.LoadingSpinnerID)
+	m.pendingYank = read
+	return m, tea.Batch(m.Spinner.Tick, func() tea.Msg {
+		defer read.cancel()
+		data, err := readWholeBlob(read.ctx, reader, item.blob.Size)
+		return yankDoneMsg{read: read, text: string(data), err: err}
+	})
 }
 
 func (m Model) handleYankDone(msg yankDoneMsg) (Model, tea.Cmd) {
-	m.ClearLoading()
-	if msg.err != nil {
-		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelError, fmt.Sprintf("Yank failed: %s", msg.err.Error()))
+	if msg.read == nil || msg.read != m.pendingYank {
 		return m, nil
 	}
-	m.DismissSpinner(m.LoadingSpinnerID)
+	m.stopRead(&m.pendingYank)
+	if msg.err != nil {
+		m.Notify(appshell.LevelError, fmt.Sprintf("Yank failed: %s", msg.err.Error()))
+		return m, nil
+	}
 	return m.copyYankedText(msg.text)
+}
+
+// A completed download must not overwrite a newer local copy.
+func (m Model) copyText(text string) (Model, tea.Cmd) {
+	m.stopRead(&m.pendingYank)
+	return m, appshell.CopyCmd(text)
 }
 
 // copyYankedText writes to the clipboard off the UI thread and reports
 // what was yanked in vim's terms: lines for a linewise feel, bytes
 // otherwise.
 func (m Model) copyYankedText(text string) (Model, tea.Cmd) {
+	m.stopRead(&m.pendingYank)
 	desc := humanSize(int64(len(text)))
 	if lines := strings.Count(text, "\n"); lines > 0 {
 		desc = fmt.Sprintf("%d lines (%s)", lines, humanSize(int64(len(text))))

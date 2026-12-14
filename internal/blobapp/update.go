@@ -119,13 +119,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case previewFormatFetchedMsg:
 		return m.handlePreviewFormatFetched(msg)
 
-	case blobContentClipboardMsg:
-		if msg.err != nil {
-			m.Notify(appshell.LevelError, fmt.Sprintf("Failed to download %s: %s", msg.blobName, msg.err.Error()))
-			return m, nil
-		}
-		return m, appshell.CopyCmd(msg.content)
-
 	case appshell.ClipboardResult:
 		m.Notify(msg.Notification())
 		return m, nil
@@ -196,7 +189,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			region := m.previewViewportRegion()
 			text, ok := m.textSelection.HandleMouseRelease(msg, m.preview.viewport, region)
 			if ok {
-				return m, appshell.CopyCmd(text)
+				return m.copyText(text)
 			}
 			return m, nil
 		}
@@ -499,7 +492,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 
 	case ModeCopyPalette:
 		if target, picked := m.copyOverlay.HandleKey(key, m.Keymap); picked {
-			return m, appshell.CopyCmd(target.Value)
+			return m.copyText(target.Value)
 		}
 		return m, nil
 
@@ -630,14 +623,7 @@ func (m Model) handleNormalKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) {
 		}
 	case m.Keymap.YankBlobContent.Matches(key):
 		if m.focus == blobsPane {
-			if item, ok := m.blobsList.SelectedItem().(blobItem); ok && !item.blob.IsPrefix {
-				if item.blob.Size == 0 || item.blob.Size >= 5*1024*1024 {
-					m.Notify(appshell.LevelError, "Blob too large to yank (must be < 5 MB)")
-					return m, nil
-				}
-				m.Notify(appshell.LevelInfo, fmt.Sprintf("Downloading %s...", item.blob.Name))
-				return m, downloadBlobToClipboardCmd(m.service, m.currentAccount, m.containerName, item.blob.Name, item.blob.Size)
-			}
+			return m.yankBlobContent()
 		}
 	case m.Keymap.ActionMenu.Matches(key):
 		m.actionMenu.open(m.buildActions())

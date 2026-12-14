@@ -147,7 +147,7 @@ func (m Model) buildActions() []action {
 			} else {
 				actions = append(actions, action{actionYankBlobName, "Yank blob name", ""})
 			}
-			if item.blob.Size > 0 && item.blob.Size < 5*1024*1024 {
+			if item.blob.Size > 0 && item.blob.Size < blobCopyLimit {
 				actions = append(actions, action{actionYankBlobContent, "Yank blob content", km.YankBlobContent.Short()})
 			}
 			actions = append(actions, action{actionRenameCurrent, "Rename blob...", ""})
@@ -248,15 +248,10 @@ func (m Model) executeAction(act action) (Model, tea.Cmd) {
 		if text == "" {
 			return m, nil
 		}
-		return m, appshell.CopyCmd(text)
+		return m.copyText(text)
 
 	case actionYankBlobContent:
-		item, ok := m.blobsList.SelectedItem().(blobItem)
-		if !ok || item.blob.IsPrefix || item.blob.Size == 0 || item.blob.Size >= 5*1024*1024 {
-			return m, nil
-		}
-		m.Notify(appshell.LevelInfo, fmt.Sprintf("Downloading %s...", item.blob.Name))
-		return m, downloadBlobToClipboardCmd(m.service, m.currentAccount, m.containerName, item.blob.Name, item.blob.Size)
+		return m.yankBlobContent()
 
 	case actionToggleMark:
 		m.toggleCurrentBlobMark()

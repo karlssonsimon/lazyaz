@@ -33,6 +33,7 @@ func (m *Model) stopRead(slot **blobRead) {
 }
 
 func (m *Model) stopPreviewReads() {
+	m.stopRead(&m.pendingYank)
 	m.stopRead(&m.preview.search.scan)
 	m.stopRead(&m.preview.windowRead)
 	m.stopRead(&m.preview.formatRead)
