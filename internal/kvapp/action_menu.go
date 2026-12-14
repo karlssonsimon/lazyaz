@@ -353,11 +353,6 @@ func (m Model) renderActionMenu(base string) string {
 	return ui.RenderOverlayList(cfg, items, s.CursorIdx, m.Styles, m.Width, m.Height, base)
 }
 
-type clipboardMsg struct {
-	text string
-	err  error
-}
-
 func (m Model) sortedMarkedSecretNames() []string {
 	if m.marked.Len() == 0 {
 		return nil

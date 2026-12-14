@@ -200,7 +200,7 @@ func (m Model) msgYankRegion(reg vim.Region) (Model, tea.Cmd) {
 		target.Line = reg.Start.Line
 	}
 	m2, _ := m.applyMsgCursor(target)
-	return m2, yankTextCmd(body[lo:hi])
+	return m2, appshell.CopyCmd(body[lo:hi])
 }
 
 // msgSelectRegion is a text object resolving in visual mode.
@@ -274,18 +274,7 @@ func (m Model) msgYankSelection() (Model, tea.Cmd) {
 	if hi <= lo {
 		return m, nil
 	}
-	return m, yankTextCmd(body[lo:hi])
-}
-
-// yankTextCmd writes to the clipboard off the UI thread through the
-// existing clipboardMsg flow.
-func yankTextCmd(text string) tea.Cmd {
-	return func() tea.Msg {
-		if err := ui.WriteClipboard(text); err != nil {
-			return clipboardMsg{err: err}
-		}
-		return clipboardMsg{text: text}
-	}
+	return m, appshell.CopyCmd(body[lo:hi])
 }
 
 // msgFirstNonBlank is vim's landing column for gg and G.
@@ -318,7 +307,7 @@ func (m Model) msgYankToEnd() (Model, tea.Cmd) {
 	if int64(len(body)) <= lo {
 		return m, nil
 	}
-	return m, yankTextCmd(body[lo:])
+	return m, appshell.CopyCmd(body[lo:])
 }
 
 func (m Model) msgYankToTop() (Model, tea.Cmd) {
@@ -334,7 +323,7 @@ func (m Model) msgYankToTop() (Model, tea.Cmd) {
 		return m, nil
 	}
 	m2, _ := m.msgJumpTop()
-	return m2, yankTextCmd(body[:hi])
+	return m2, appshell.CopyCmd(body[:hi])
 }
 
 // applyMsgScrollOp is zz/zt/zb.

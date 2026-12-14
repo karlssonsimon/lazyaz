@@ -141,21 +141,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			region := m.messageViewportRegion()
 			text, ok := m.textSelection.HandleMouseRelease(msg, m.messageViewport, region)
 			if ok {
-				return m, func() tea.Msg {
-					if err := ui.WriteClipboard(text); err != nil {
-						return clipboardMsg{err: err}
-					}
-					return clipboardMsg{text: text}
-				}
+				return m, appshell.CopyCmd(text)
 			}
 			return m, nil
 		}
-	case clipboardMsg:
-		if msg.err != nil {
-			m.Notify(appshell.LevelError, fmt.Sprintf("Clipboard: %s", msg.err.Error()))
-		} else {
-			m.Notify(appshell.LevelSuccess, fmt.Sprintf("Copied to clipboard: %s", ui.TrimToWidth(msg.text, 60)))
-		}
+	case appshell.ClipboardResult:
+		m.Notify(msg.Notification())
 		return m, nil
 
 	case list.FilterMatchesMsg:
@@ -179,11 +170,6 @@ func (m *Model) updateFocusedList(msg tea.Msg) tea.Cmd {
 		m.syncPreviewToSelection()
 	}
 	return cmd
-}
-
-type clipboardMsg struct {
-	text string
-	err  error
 }
 
 func (m Model) handleSubscriptionsLoaded(msg appshell.SubscriptionsLoadedMsg) (Model, tea.Cmd) {
@@ -421,7 +407,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 
 	case ModeCopyPalette:
 		if target, picked := m.copyOverlay.HandleKey(key, m.Keymap); picked {
-			return m.copyToClipboard(target.Value)
+			return m, appshell.CopyCmd(target.Value)
 		}
 		return m, nil
 
@@ -775,19 +761,14 @@ func (m Model) handleViewingMessageKey(msg tea.KeyMsg, key string) (Model, tea.C
 }
 
 // yankMessageBody copies a message body to the clipboard via the async
-// clipboardMsg flow shared with mouse text selection. Empty bodies
+// clipboard command shared with mouse text selection. Empty bodies
 // short-circuit with an info toast instead of clobbering the clipboard.
 func (m Model) yankMessageBody(body string) (Model, tea.Cmd) {
 	if body == "" {
 		m.Notify(appshell.LevelInfo, "Message body is empty")
 		return m, nil
 	}
-	return m, func() tea.Msg {
-		if err := ui.WriteClipboard(body); err != nil {
-			return clipboardMsg{err: err}
-		}
-		return clipboardMsg{text: body}
-	}
+	return m, appshell.CopyCmd(body)
 }
 
 // countedMessageKey reports whether key is a motion that consumes a

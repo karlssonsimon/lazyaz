@@ -232,13 +232,6 @@ func NewModel(blobSvc *blob.Service, sbSvc *servicebus.Service, kvSvc *keyvault.
 	return m
 }
 
-// notificationCopiedMsg reports the outcome of copying a notification
-// from the history overlay.
-type notificationCopiedMsg struct {
-	text string
-	err  error
-}
-
 // yankNotification copies the message under the overlay cursor. The
 // overlay lists newest first, so the cursor indexes the snapshot from
 // the end.
@@ -248,13 +241,7 @@ func (m *Model) yankNotification() tea.Cmd {
 	if idx < 0 || idx >= len(entries) {
 		return nil
 	}
-	text := entries[idx].Message
-	return func() tea.Msg {
-		if err := ui.WriteClipboard(text); err != nil {
-			return notificationCopiedMsg{err: err}
-		}
-		return notificationCopiedMsg{text: text}
-	}
+	return appshell.CopyCmd(entries[idx].Message)
 }
 
 // activeChildTextInput returns true when the active tab's child model
@@ -751,12 +738,8 @@ func (m Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case notificationCopiedMsg:
-		if msg.err != nil {
-			m.notifier.Push(appshell.LevelError, "Clipboard: "+msg.err.Error())
-		} else {
-			m.notifier.Push(appshell.LevelSuccess, "Copied to clipboard: "+ui.TrimToWidth(msg.text, 60))
-		}
+	case appshell.ClipboardResult:
+		m.notifier.Push(msg.Notification())
 		return m, nil
 
 	case toggleActivityMsg:

@@ -122,12 +122,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case secretRevealedMsg:
 		return m.handleSecretRevealed(msg)
 
-	case clipboardMsg:
-		if msg.err != nil {
-			m.Notify(appshell.LevelError, fmt.Sprintf("Clipboard: %s", msg.err.Error()))
-		} else {
-			m.Notify(appshell.LevelSuccess, fmt.Sprintf("Copied to clipboard: %s", msg.text))
-		}
+	case appshell.ClipboardResult:
+		m.Notify(msg.Notification())
 		return m, nil
 
 	case list.FilterMatchesMsg:

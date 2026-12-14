@@ -114,12 +114,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case promoteDoneMsg:
 		return m.handlePromoteDone(msg)
 
-	case clipboardMsg:
-		if msg.err != nil {
-			m.Notify(appshell.LevelError, fmt.Sprintf("Clipboard: %s", msg.err.Error()))
-		} else {
-			m.Notify(appshell.LevelSuccess, fmt.Sprintf("Copied to clipboard: %s", ui.TrimToWidth(msg.text, 60)))
-		}
+	case appshell.ClipboardResult:
+		m.Notify(msg.Notification())
 		return m, nil
 
 	case list.FilterMatchesMsg:
@@ -309,7 +305,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 
 	case ModeCopyPalette:
 		if target, picked := m.copyOverlay.HandleKey(key, m.Keymap); picked {
-			return m.copyToClipboard(target.Value)
+			return m, appshell.CopyCmd(target.Value)
 		}
 		return m, nil
 

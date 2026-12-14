@@ -248,7 +248,7 @@ func (m Model) executeAction(act action) (Model, tea.Cmd) {
 		if text == "" {
 			return m, nil
 		}
-		return m.copyToClipboard(text)
+		return m, appshell.CopyCmd(text)
 
 	case actionYankBlobContent:
 		item, ok := m.blobsList.SelectedItem().(blobItem)
@@ -478,19 +478,4 @@ func (m Model) renderActionMenu(base string) string {
 		Center:     true,
 	}
 	return ui.RenderOverlayList(cfg, items, s.CursorIdx, m.Styles, m.Width, m.Height, base)
-}
-
-// copyToClipboard copies text to the system clipboard.
-func (m Model) copyToClipboard(text string) (Model, tea.Cmd) {
-	return m, func() tea.Msg {
-		if err := ui.WriteClipboard(text); err != nil {
-			return clipboardMsg{err: err}
-		}
-		return clipboardMsg{text: text}
-	}
-}
-
-type clipboardMsg struct {
-	text string
-	err  error
 }

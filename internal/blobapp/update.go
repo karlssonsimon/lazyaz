@@ -124,14 +124,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.Notify(appshell.LevelError, fmt.Sprintf("Failed to download %s: %s", msg.blobName, msg.err.Error()))
 			return m, nil
 		}
-		return m.copyToClipboard(msg.content)
+		return m, appshell.CopyCmd(msg.content)
 
-	case clipboardMsg:
-		if msg.err != nil {
-			m.Notify(appshell.LevelError, fmt.Sprintf("Clipboard: %s", msg.err.Error()))
-		} else {
-			m.Notify(appshell.LevelSuccess, fmt.Sprintf("Copied to clipboard: %s", ui.TrimToWidth(msg.text, 60)))
-		}
+	case appshell.ClipboardResult:
+		m.Notify(msg.Notification())
 		return m, nil
 
 	case uploadDestEnteredMsg:
@@ -200,12 +196,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			region := m.previewViewportRegion()
 			text, ok := m.textSelection.HandleMouseRelease(msg, m.preview.viewport, region)
 			if ok {
-				return m, func() tea.Msg {
-					if err := ui.WriteClipboard(text); err != nil {
-						return clipboardMsg{err: err}
-					}
-					return clipboardMsg{text: text}
-				}
+				return m, appshell.CopyCmd(text)
 			}
 			return m, nil
 		}
@@ -508,7 +499,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 
 	case ModeCopyPalette:
 		if target, picked := m.copyOverlay.HandleKey(key, m.Keymap); picked {
-			return m.copyToClipboard(target.Value)
+			return m, appshell.CopyCmd(target.Value)
 		}
 		return m, nil
 

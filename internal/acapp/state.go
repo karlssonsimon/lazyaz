@@ -157,11 +157,6 @@ type settingsLoadedMsg struct {
 	next     tea.Cmd
 }
 
-type clipboardMsg struct {
-	text string
-	err  error
-}
-
 // OpenKeyVaultReferenceMsg asks the parent to open the referenced
 // secret in a Key Vault tab. Emitted when the user opens a Key Vault
 // reference from the value pane.

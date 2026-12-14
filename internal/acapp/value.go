@@ -63,7 +63,7 @@ func (m Model) yankValue() (Model, tea.Cmd) {
 		m.Notify(appshell.LevelInfo, "Value is empty")
 		return m, nil
 	}
-	return m.copyToClipboard(setting.Value)
+	return m, appshell.CopyCmd(setting.Value)
 }
 
 // valueTitle is the line above the value: key, label, and content type.

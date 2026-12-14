@@ -55,12 +55,7 @@ func (m Model) openCopyPalette() (Model, tea.Cmd) {
 // copyToClipboard copies text to the system clipboard.
 func (m Model) copyToClipboard(text string) (Model, tea.Cmd) {
 	m.cancelCopy()
-	return m, func() tea.Msg {
-		if err := ui.WriteClipboard(text); err != nil {
-			return clipboardMsg{err: err}
-		}
-		return clipboardMsg{text: text}
-	}
+	return m, appshell.CopyCmd(text)
 }
 
 // Keep plaintext inside the command. Only status returns to the UI.

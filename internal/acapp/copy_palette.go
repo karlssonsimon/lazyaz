@@ -54,12 +54,3 @@ func (m Model) openCopyPalette() (Model, tea.Cmd) {
 	m.copyOverlay.Open(targets)
 	return m, nil
 }
-
-func (m Model) copyToClipboard(text string) (Model, tea.Cmd) {
-	return m, func() tea.Msg {
-		if err := ui.WriteClipboard(text); err != nil {
-			return clipboardMsg{err: err}
-		}
-		return clipboardMsg{text: text}
-	}
-}
