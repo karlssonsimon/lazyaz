@@ -127,7 +127,7 @@ func (m Model) View() tea.View {
 			Render(titleText)
 		vpView := m.messageViewport.View()
 		if m.textSelection.Active {
-			vpView = m.textSelection.HighlightContent(m.messageViewport, m.Styles.SelectionHighlight)
+			vpView = m.textSelection.HighlightContent(vpView, m.messageViewport.Width(), m.Styles.SelectionHighlight)
 		} else {
 			// Matches first, then the visual selection over them, then
 			// the cursor cell on top — same layering as the blob preview.

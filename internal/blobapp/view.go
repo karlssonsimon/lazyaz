@@ -104,7 +104,7 @@ func (m Model) View() tea.View {
 	if pw[previewPane] > 0 && m.preview.open {
 		vpView := m.preview.viewport.View()
 		if m.textSelection.Active {
-			vpView = m.textSelection.HighlightContent(m.preview.viewport, m.Styles.SelectionHighlight)
+			vpView = m.textSelection.HighlightContent(vpView, m.preview.viewport.Width(), m.Styles.SelectionHighlight)
 		} else {
 			// Search matches first, then the cursor cell layered on top
 			// so it stays visible inside a match.

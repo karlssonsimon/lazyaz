@@ -93,88 +93,77 @@ func (s *TextSelection) HandleMouseRelease(msg tea.MouseReleaseMsg, vp viewport.
 	return text, true
 }
 
-// HighlightContent returns the viewport content with the current
-// selection range rendered in reverse video. Call this from View()
-// when s.Active is true to show the selection to the user.
-func (s *TextSelection) HighlightContent(vp viewport.Model, highlight lipgloss.Style) string {
+// HighlightContent uses the already rendered viewport so dragging
+// doesn't render the same syntax-highlighted document twice.
+func (s *TextSelection) HighlightContent(content string, width int, highlight lipgloss.Style) string {
 	if !s.Active {
-		return vp.View()
+		return content
 	}
-
-	content := vp.View()
-	lines := strings.Split(content, "\n")
-
-	startRow, startCol, endRow, endCol := s.ordered()
-
-	byRow := make(map[int][]ColumnRange, endRow-startRow+1)
-	for i := startRow; i <= endRow && i < len(lines); i++ {
-		if i < 0 {
-			continue
+	first, _, last, _ := s.ordered()
+	byRow := make(map[int][]ColumnRange)
+	row := 0
+	for line := range strings.SplitSeq(content, "\n") {
+		if row > last {
+			break
 		}
-		lineWidth := ansi.StringWidth(lines[i])
-
-		selStart := 0
-		selEnd := lineWidth
-		if i == startRow {
-			selStart = startCol
+		if row >= first {
+			_, start, end := s.selectedColumns(ansi.Strip(line), row, width)
+			byRow[row] = []ColumnRange{{Start: start, End: end, Style: highlight}}
 		}
-		if i == endRow {
-			selEnd = endCol + 1
-		}
-		byRow[i] = []ColumnRange{{Start: selStart, End: selEnd, Style: highlight}}
+		row++
 	}
-
-	return HighlightLines(content, vp.Width(), byRow)
+	return HighlightLines(content, width, byRow)
 }
 
-// extractText returns the plain text covered by the current selection.
+// Mouse positions count terminal cells. Expand a partial hit on a
+// wide glyph to the whole grapheme for both highlighting and copying.
+func (s *TextSelection) selectedColumns(line string, row, width int) (string, int, int) {
+	first, left, last, right := s.ordered()
+	start, end := 0, width
+	if row == first {
+		start = left
+	}
+	if row == last {
+		end = min(width, right+1)
+	}
+	col := 0
+	from, to := 0, 0
+	for i := 0; i < len(line) && col < end; {
+		glyph, w := ansi.FirstGraphemeCluster(line[i:], ansi.GraphemeWidth)
+		i += len(glyph)
+		if col+w <= start {
+			from = i
+		} else if col < start {
+			start = col
+		}
+		col += w
+		to = i
+	}
+	return line[from:to], start, col
+}
+
 func (s *TextSelection) extractText(vp viewport.Model) string {
-	content := vp.GetContent()
-	allLines := strings.Split(content, "\n")
-
-	startRow, startCol, endRow, endCol := s.ordered()
-	yOff := vp.YOffset()
-
-	// Convert viewport-relative rows to content rows.
-	startRow += yOff
-	endRow += yOff
-
-	var sb strings.Builder
-	for i := startRow; i <= endRow && i < len(allLines); i++ {
-		if i < 0 {
-			continue
+	first, _, last, _ := s.ordered()
+	row := -vp.YOffset()
+	var out strings.Builder
+	// Work from the original lines to exclude viewport padding.
+	for line := range strings.SplitSeq(vp.GetContent(), "\n") {
+		if row > last {
+			break
 		}
-		line := ansi.Strip(allLines[i])
-		lineLen := len([]rune(line))
-
-		selStart := 0
-		selEnd := lineLen
-		if i == startRow {
-			selStart = startCol
+		if row >= first {
+			if row > first {
+				out.WriteByte('\n')
+			}
+			visible := ansi.Cut(line, vp.XOffset(), vp.XOffset()+vp.Width())
+			text, _, _ := s.selectedColumns(ansi.Strip(visible), row, vp.Width())
+			out.WriteString(text)
 		}
-		if i == endRow {
-			selEnd = endCol + 1
-		}
-		if selStart > lineLen {
-			selStart = lineLen
-		}
-		if selEnd > lineLen {
-			selEnd = lineLen
-		}
-		if selStart > selEnd {
-			selStart = selEnd
-		}
-
-		runes := []rune(line)
-		sb.WriteString(string(runes[selStart:selEnd]))
-		if i < endRow {
-			sb.WriteByte('\n')
-		}
+		row++
 	}
-	return sb.String()
+	return out.String()
 }
 
-// ordered returns start/end ensuring start <= end (top-left to bottom-right).
 func (s *TextSelection) ordered() (startRow, startCol, endRow, endCol int) {
 	sr, sc, er, ec := s.StartRow, s.StartCol, s.EndRow, s.EndCol
 	if sr > er || (sr == er && sc > ec) {
