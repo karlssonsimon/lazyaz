@@ -76,7 +76,7 @@ func TestJSONRoundTrip(t *testing.T) {
 
 	// Merge back into a fresh default — should be identical.
 	km2 := Default()
-	mergeBindings(&km2, bindings)
+	mergeBindings(&km2, bindings, "test")
 
 	for i := 0; i < tt.NumField(); i++ {
 		b1 := v.Field(i).Interface().(Binding)
@@ -91,7 +91,7 @@ func TestMergePartialOverride(t *testing.T) {
 	km := Default()
 	mergeBindings(&km, map[string][]string{
 		"quit": {"ctrl+q"},
-	})
+	}, "test")
 
 	if !km.Quit.Matches("ctrl+q") {
 		t.Fatal("expected quit to match ctrl+q after override")
@@ -116,7 +116,7 @@ func TestDefaultMillerColumnFocusKeys(t *testing.T) {
 }
 
 func TestLoadStockDefaultMillerColumnFocusKeys(t *testing.T) {
-	km := Load(t.TempDir())
+	km, _ := Load(t.TempDir())
 	assertMillerColumnFocusKeys(t, km)
 }
 
@@ -126,7 +126,7 @@ func TestDefaultDashboardWidgetFocusKeys(t *testing.T) {
 }
 
 func TestLoadStockDefaultDashboardWidgetFocusKeys(t *testing.T) {
-	km := Load(t.TempDir())
+	km, _ := Load(t.TempDir())
 	assertDashboardWidgetFocusKeys(t, km)
 }
 
@@ -215,7 +215,7 @@ func TestLoadFromDir(t *testing.T) {
 	// Write config selecting it.
 	os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"keymap": "custom"}`), 0o644)
 
-	km := Load(dir)
+	km, _ := Load(dir)
 	if !km.Quit.Matches("ctrl+q") {
 		t.Fatal("expected custom quit binding")
 	}
@@ -240,7 +240,7 @@ func TestLoadInlineBindings(t *testing.T) {
 	cfg := `{"bindings": {"quit": ["ctrl+q"], "next_focus": ["ctrl+n"]}}`
 	os.WriteFile(filepath.Join(dir, "config.json"), []byte(cfg), 0o644)
 
-	km := Load(dir)
+	km, _ := Load(dir)
 	if !km.Quit.Matches("ctrl+q") {
 		t.Fatal("expected inline quit binding")
 	}
@@ -270,7 +270,7 @@ func TestLoadInlineBindingsOverrideKeymapFile(t *testing.T) {
 	cfg := `{"keymap": "custom", "bindings": {"quit": ["ctrl+q"]}}`
 	os.WriteFile(filepath.Join(dir, "config.json"), []byte(cfg), 0o644)
 
-	km := Load(dir)
+	km, _ := Load(dir)
 	if !km.Quit.Matches("ctrl+q") {
 		t.Fatal("expected inline binding to override keymap file")
 	}
@@ -280,7 +280,7 @@ func TestLoadInlineBindingsOverrideKeymapFile(t *testing.T) {
 }
 
 func TestLoadFallsBackToDefault(t *testing.T) {
-	km := Load("")
+	km, _ := Load("")
 	if !km.Quit.Matches("ctrl+c") {
 		t.Fatal("expected default quit binding on empty config dir")
 	}
@@ -321,7 +321,7 @@ func TestStandardKeymapLeavesVimMotionsUnbound(t *testing.T) {
 	}
 
 	km := Default()
-	mergeBindings(&km, f.Bindings)
+	mergeBindings(&km, f.Bindings, "test")
 
 	for _, b := range []struct {
 		name    string
@@ -363,7 +363,7 @@ func TestLoadRefreshesStaleStockKeymap(t *testing.T) {
 	data, _ := json.Marshal(stale)
 	os.WriteFile(filepath.Join(keymapsDir, "default.json"), data, 0o644)
 
-	km := Load(dir)
+	km, _ := Load(dir)
 
 	if km.Jump1.Matches("1") {
 		t.Error("stale stock file still binds bare 1 to tab jump — counts are dead on old installs")
@@ -389,7 +389,7 @@ func TestLoadPreservesUserNamedKeymap(t *testing.T) {
 	os.WriteFile(filepath.Join(keymapsDir, "mine.json"), data, 0o644)
 	os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"keymap": "mine"}`), 0o644)
 
-	km := Load(dir)
+	km, _ := Load(dir)
 	if !km.Jump1.Matches("f1") {
 		t.Error("user-named keymap was not honored")
 	}
@@ -455,7 +455,7 @@ func TestStandardGlobalKeysDoNotShadowExplorerActions(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"keymap":"standard"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	km := Load(dir)
+	km, _ := Load(dir)
 	seen := map[string]bool{}
 	for _, binding := range []Binding{km.NewTab, km.ToggleNotifications, km.JumpForward, km.JumpBack, km.Quit, km.Inspect, km.SortBlobs, km.NextFocus} {
 		for _, k := range binding.Keys {
@@ -469,5 +469,73 @@ func TestStandardGlobalKeysDoNotShadowExplorerActions(t *testing.T) {
 		if len(binding.Keys) == 0 || seen[binding.Keys[0]] {
 			t.Errorf("unreachable copy shortcut %s", binding.Label())
 		}
+	}
+}
+
+func loadWarnings(t *testing.T, config string, files map[string]string) []string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "keymaps"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	files["config.json"] = config
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, warnings := Load(dir)
+	return warnings
+}
+
+func TestLoadWarnsAboutKeymapProblems(t *testing.T) {
+	for _, tc := range []struct {
+		name, config string
+		files        map[string]string
+		want         string
+	}{
+		{"missing keymap file", `{"keymap": "mine"}`, nil, `keymaps/mine.json`},
+		{"broken keymap file", `{"keymap": "mine"}`, map[string]string{"keymaps/mine.json": "{\n\"bindings\": {\n]"}, "keymaps/mine.json line 3"},
+		{"unknown action in file", `{"keymap": "mine"}`, map[string]string{"keymaps/mine.json": `{"bindings": {"quitt": ["q"]}}`}, `"quitt"`},
+		{"unknown inline action", `{"bindings": {"next_tabb": ["L"]}}`, nil, `"next_tabb"`},
+		{"binding that is not a list", `{"bindings": {"quit": "q"}}`, nil, `"bindings" is a string`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.files == nil {
+				tc.files = map[string]string{}
+			}
+			warnings := loadWarnings(t, tc.config, tc.files)
+			if len(warnings) != 1 || !strings.Contains(warnings[0], tc.want) {
+				t.Fatalf("warnings %q, want one mentioning %q", warnings, tc.want)
+			}
+		})
+	}
+}
+
+func TestLoadIsQuietWhenNothingIsWrong(t *testing.T) {
+	for _, config := range []string{`{}`, `{"keymap": "standard"}`, `{"keymap": "default", "bindings": {"quit": ["ctrl+q"]}}`} {
+		if warnings := loadWarnings(t, config, map[string]string{}); len(warnings) != 0 {
+			t.Fatalf("%s warned: %q", config, warnings)
+		}
+	}
+	if _, warnings := Load(t.TempDir()); len(warnings) != 0 {
+		t.Fatalf("missing config warned: %q", warnings)
+	}
+	// The config loader reports a file that doesn't parse, so the
+	// same mistake isn't announced twice.
+	if warnings := loadWarnings(t, `{"keymap": "standard",}`, map[string]string{}); len(warnings) != 0 {
+		t.Fatalf("syntax error reported twice: %q", warnings)
+	}
+}
+
+func TestOneBadBindingKeepsTheOthers(t *testing.T) {
+	dir := t.TempDir()
+	config := `{"bindings": {"quit": "q", "next_focus": ["ctrl+n"]}}`
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(config), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	km, _ := Load(dir)
+	if !km.NextFocus.Matches("ctrl+n") {
+		t.Fatal("valid binding dropped with the bad one")
 	}
 }

@@ -62,6 +62,9 @@ type Config struct {
 	// means on; "update_check": false is for users who do not want the
 	// app contacting github.com on its own.
 	UpdateCheck *bool `json:"update_check,omitempty"`
+	// Warnings lists what loading skipped or could not read, for the app
+	// to show at startup.
+	Warnings []string `json:"-"`
 }
 
 // PIMConfig is the "pim" section of config.json.

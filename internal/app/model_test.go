@@ -669,3 +669,20 @@ func TestClosedTabDiscardsLateResourcesAndEditorRequest(t *testing.T) {
 		t.Fatal("late result leaked resources")
 	}
 }
+
+func TestConfigWarningsBecomeStartupNotifications(t *testing.T) {
+	cfg := testConfig()
+	cfg.Warnings = []string{"config.json line 3: unexpected comma"}
+	m := NewModel(nil, nil, nil, nil, cfg, nil, keymap.Default())
+	entries := m.notifier.Snapshot()
+	if len(entries) != 1 || entries[0].Level != appshell.LevelWarn || entries[0].Message != cfg.Warnings[0] {
+		t.Fatalf("notifications: %+v", entries)
+	}
+	if !m.toastTickActive {
+		t.Fatal("startup toast would never expire without a tick")
+	}
+	quiet := NewModel(nil, nil, nil, nil, testConfig(), nil, keymap.Default())
+	if quiet.notifier.Len() != 0 || quiet.toastTickActive {
+		t.Fatal("clean config raised a notification")
+	}
+}

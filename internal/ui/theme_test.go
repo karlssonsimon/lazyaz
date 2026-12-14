@@ -395,3 +395,49 @@ func TestSaveThemeNameCreatesMissingConfig(t *testing.T) {
 		t.Fatalf("got %q, %v", data, err)
 	}
 }
+
+func TestLoadConfigReadsEverySetting(t *testing.T) {
+	dir := t.TempDir()
+	settings := `{"scrolloff": 7, "search_scan_limit_mb": 1, "yank_limit_mb": 2, "format_limit_mb": 3, "download_dir": "/tmp/x"}`
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(settings), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := loadConfigFromDir(dir)
+	if cfg.ScrolloffValue() != 7 || cfg.SearchScanLimitBytes() != 1<<20 || cfg.YankLimitBytes() != 2<<20 || cfg.FormatLimitBytes() != 3<<20 {
+		t.Fatalf("settings ignored: %+v", cfg)
+	}
+	if cfg.DownloadDir != "/tmp/x" || cfg.ThemeName != "Default Dark" || len(cfg.Warnings) != 0 {
+		t.Fatalf("got %q, %q, %v", cfg.DownloadDir, cfg.ThemeName, cfg.Warnings)
+	}
+}
+
+func TestLoadConfigWarnsAboutBrokenFile(t *testing.T) {
+	for _, tc := range []struct{ json, want string }{
+		{"{\n  \"theme\": \"Nord\",\n}", "config.json line 3"},
+		{"{\n  \"theme\": \"Nord\",\n  \"scrolloff\": \"three\"\n}", "scrolloff"},
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(tc.json), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg := loadConfigFromDir(dir)
+		if len(cfg.Warnings) != 1 || !strings.Contains(cfg.Warnings[0], tc.want) {
+			t.Fatalf("warnings %q, want one mentioning %q", cfg.Warnings, tc.want)
+		}
+	}
+	if warnings := loadConfigFromDir(t.TempDir()).Warnings; len(warnings) != 0 {
+		t.Fatalf("missing config warned: %q", warnings)
+	}
+}
+
+// One wrong value must not throw away the settings around it.
+func TestLoadConfigKeepsValidSettingsBesideBadOne(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"scrolloff": "three", "download_dir": "/tmp/x"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := loadConfigFromDir(dir)
+	if cfg.DownloadDir != "/tmp/x" || cfg.ScrolloffValue() != DefaultScrolloff {
+		t.Fatalf("got %q, %d", cfg.DownloadDir, cfg.ScrolloffValue())
+	}
+}

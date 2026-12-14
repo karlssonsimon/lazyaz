@@ -30,6 +30,13 @@ When `tabs` are configured, lazyaz opens directly into those tabs on launch
 instead of showing the subscription picker. Recognised `kind` values are
 `blob`, `servicebus`, `keyvault`, `appconfig`, and `dashboard`.
 
+If `config.json` or a keymap has a mistake in it, lazyaz says so in a
+notification at startup: the line of a syntax error, the name of a setting
+with the wrong kind of value, a keymap file it could not find, or a binding
+for an action that does not exist. Press `N` to read the notifications again.
+A syntax error means the whole file is skipped and the defaults are used; any
+other mistake only costs the setting it is in.
+
 ### `nerdfonts`
 
 Controls whether tab badges use Nerd Font glyphs (default) or terminal-safe
@@ -53,6 +60,22 @@ still work.
 `2h`, `1h30m`; minimum 5 minutes). If it is missing or invalid, lazyaz falls
 back to `1h`. The duration you last used for a given role takes precedence
 over it, and any prefill is lowered to the role's policy maximum.
+
+### `scrolloff`
+
+How many rows stay visible above and below the cursor before a list starts
+to scroll, like the vim option of the same name. The default is `3`; `0`
+scrolls only when the cursor reaches the edge.
+
+### Size limits
+
+Three settings bound how much of a blob the preview will fetch, in megabytes:
+
+| Setting | Default | Bounds |
+|---|---|---|
+| `search_scan_limit_mb` | `256` | How much one preview search reads. `0` keeps search to what is already loaded. |
+| `yank_limit_mb` | `16` | How much a preview yank puts on the clipboard. |
+| `format_limit_mb` | `16` | How large a blob the format action will load. |
 
 ## Themes
 

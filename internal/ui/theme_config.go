@@ -7,8 +7,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/karlssonsimon/lazyaz/internal/keymap"
 	"gopkg.in/yaml.v3"
 )
 
@@ -42,28 +44,13 @@ func loadConfigFromDir(dir string) Config {
 		ThemeName: "Default Dark",
 	}
 
-	// Read shared config file.
 	cfgFile := filepath.Join(dir, "config.json")
 	data, err := os.ReadFile(cfgFile)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		cfg.Warnings = append(cfg.Warnings, "config.json could not be read: "+err.Error()+". Using default settings.")
+	}
 	if err == nil {
-		var fileCfg struct {
-			ThemeName   string      `json:"theme"`
-			DownloadDir string      `json:"download_dir"`
-			Tabs        []TabConfig `json:"tabs"`
-			Nerdfonts   *bool       `json:"nerdfonts"`
-			PIM         PIMConfig   `json:"pim"`
-			UpdateCheck *bool       `json:"update_check"`
-		}
-		if json.Unmarshal(data, &fileCfg) == nil {
-			if fileCfg.ThemeName != "" {
-				cfg.ThemeName = fileCfg.ThemeName
-			}
-			cfg.DownloadDir = fileCfg.DownloadDir
-			cfg.Tabs = fileCfg.Tabs
-			cfg.Nerdfonts = fileCfg.Nerdfonts
-			cfg.PIM = fileCfg.PIM
-			cfg.UpdateCheck = fileCfg.UpdateCheck
-		}
+		readSettings(&cfg, data)
 	}
 
 	// Ensure stock themes are present.
@@ -84,6 +71,38 @@ func loadConfigFromDir(dir string) Config {
 	}
 
 	return cfg
+}
+
+// readSettings decodes each top-level setting on its own, straight into
+// Config so every field it declares is read. A value of the wrong type
+// then costs only that setting: decoding the file in one go would leave
+// it half-written and the settings around it in doubt.
+func readSettings(cfg *Config, data []byte) {
+	var settings map[string]json.RawMessage
+	if err := json.Unmarshal(data, &settings); err != nil {
+		cfg.Warnings = append(cfg.Warnings, keymap.JSONProblem("config.json", data, err)+". Using default settings.")
+		return
+	}
+	names := make([]string, 0, len(settings))
+	for name := range settings {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		one, err := json.Marshal(map[string]json.RawMessage{name: settings[name]})
+		if err != nil {
+			continue
+		}
+		next := *cfg
+		if err := json.Unmarshal(one, &next); err != nil {
+			cfg.Warnings = append(cfg.Warnings, keymap.JSONProblem("config.json", one, err)+". That setting is ignored.")
+			continue
+		}
+		*cfg = next
+	}
+	if cfg.ThemeName == "" {
+		cfg.ThemeName = "Default Dark"
+	}
 }
 
 func ensureStockThemes(themesDir string) {

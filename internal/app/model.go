@@ -189,6 +189,13 @@ func NewModel(blobSvc *blob.Service, sbSvc *servicebus.Service, kvSvc *keyvault.
 	}
 	m.styles = ui.NewStyles(cfg.ActiveScheme())
 	m.icons = ui.NewIcons(cfg.NerdfontsEnabled())
+	// Anything the config or keymap loaders skipped is shown as a toast
+	// and kept in the notification history. Init starts the tick that
+	// lets the toast expire.
+	for _, warning := range cfg.Warnings {
+		m.notifier.Push(appshell.LevelWarn, warning)
+		m.toastTickActive = true
+	}
 	m.brokers.bindRegistry(m.sharedActivities)
 
 	// Last subscription used in a previous session (best-effort read,
@@ -361,6 +368,11 @@ func (m *Model) applySchemeToAll(scheme ui.Scheme) {
 
 func (m Model) Init() tea.Cmd {
 	cmds := []tea.Cmd{cursor.Blink}
+	if m.toastTickActive {
+		cmds = append(cmds, tea.Tick(toastTickInterval, func(time.Time) tea.Msg {
+			return toastTickMsg{}
+		}))
+	}
 	// Start the activity registry event observer so re-renders fire
 	// whenever a tracked activity changes. The subscription lives for
 	// the app's lifetime and Shutdown closes it.

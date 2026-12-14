@@ -65,7 +65,8 @@ func main() {
 	}
 
 	cfg := ui.LoadConfig()
-	km := keymap.Load(ui.ConfigDir())
+	km, keymapWarnings := keymap.Load(ui.ConfigDir())
+	cfg.Warnings = append(cfg.Warnings, keymapWarnings...)
 	model := app.NewModel(
 		blob.NewService(cred),
 		servicebus.NewService(cred),
