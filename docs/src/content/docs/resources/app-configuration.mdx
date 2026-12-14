@@ -98,6 +98,9 @@ rejected with "changed since you opened it" and nothing is overwritten.
 Refresh with `r` and edit again. A locked (read-only) setting is refused
 before the form opens; unlock it in the portal first.
 
+If a setting has no version identifier, lazyaz refuses to update or delete
+it. Refresh the store to load the current version before trying again.
+
 ### Editing in your editor
 
 For JSON and multi-line values the action menu offers **Edit value in

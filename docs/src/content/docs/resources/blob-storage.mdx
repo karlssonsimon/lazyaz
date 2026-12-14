@@ -70,6 +70,7 @@ Python, SQL, shell, HCL, and many more).
 | `Ctrl+D` / `Ctrl+U` | Half-page scroll |
 | `G` / `End` | Jump to bottom |
 | `gg` / `Home` | Jump to top (`Home` jumps in a single press) |
+| `r` | Refresh the blob properties and reload around the current byte position |
 | `h` / `Left` / `Esc` / `Backspace` | Close preview |
 
 You can select text in the preview with the mouse — the selection is copied
@@ -120,12 +121,15 @@ at `<dest>/<basename>`. Symlinks are skipped.
 - `s` — skip all remaining
 - `c` — cancel the whole operation
 
-**Progress.** A panel shows overall byte progress, the current filename, and
-the `(N of M)` counter. The upload continues while you navigate — the panel is
-non-modal.
+lazyaz checks the destination before starting the batch. If the check
+fails, the batch stops before any file is uploaded. Overwrite applies
+only to the version found during that check. If another writer creates
+or changes a blob in the meantime, that file fails and the batch continues.
+Review the destination before retrying.
 
-**Errors.** Failures don't abort the whole batch — they're collected and shown
-in the completion summary alongside the success count.
+**Progress and cancellation.** Track the upload in Activity while browsing.
+Cancelling the upload, closing its tab, or switching subscriptions stops
+pending work. Files already uploaded remain in the container.
 
 ## Container, folder & blob operations
 
