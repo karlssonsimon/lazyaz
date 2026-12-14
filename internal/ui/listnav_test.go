@@ -74,3 +74,16 @@ func TestBlankFilterStaysClearedAfterRefresh(t *testing.T) {
 		t.Fatalf("blank filter returned after refresh: %q, %d rows", l.FilterValue(), len(l.VisibleItems()))
 	}
 }
+
+func TestClearAppliedFilterPreservesDuplicateRow(t *testing.T) {
+	l := NewList(navItems("first", "same", "middle", "same"), list.NewDefaultDelegate(), 40, 20)
+	l.SetFilterText("same")
+	l.Select(1)
+	if !l.ClearAppliedFilter() || l.Index() != 3 || l.ClearAppliedFilter() {
+		t.Fatalf("expected second duplicate at index 3, got %d", l.Index())
+	}
+	l.SetFilterText("missing")
+	if !l.ClearAppliedFilter() || l.Index() != 0 {
+		t.Fatal("empty results should return to first row")
+	}
+}

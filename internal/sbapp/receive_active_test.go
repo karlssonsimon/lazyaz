@@ -253,3 +253,24 @@ func TestLateReceiveDoesNotReplaceNewerLocksInSameQueue(t *testing.T) {
 		t.Fatal("stale receive took over the current view")
 	}
 }
+
+func TestMessagePreviewTracksCountedMotionAndDuplicateIDs(t *testing.T) {
+	m := receiveTestModel(false)
+	m.SubOverlay.Close()
+	m.viewingMessage = true
+	m.peekedMessages = []servicebus.PeekedMessage{
+		{MessageID: "dup", SequenceNumber: 1, FullBody: "one"},
+		{MessageID: "dup", SequenceNumber: 2, FullBody: "two"},
+	}
+	m.messageList.SetItems(m.messageItems())
+	m.syncPreviewToSelection()
+	m.scrollMotion("1")
+	m.scrollMotion("j")
+	if m.selectedMessage.FullBody != "two" {
+		t.Fatalf("stale preview %q", m.selectedMessage.FullBody)
+	}
+	m.scrollFocusedHalfPage(-1)
+	if m.selectedMessage.FullBody != "one" {
+		t.Fatal("half-page left stale preview")
+	}
+}

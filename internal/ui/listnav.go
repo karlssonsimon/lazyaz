@@ -131,20 +131,19 @@ func SelectByKey(l *List, key string, keyOf func(list.Item) string) bool {
 	return false
 }
 
-// ResetFilterPreserveKey clears the list's filter while keeping the
-// cursor on the item it was on. bubbles' ResetFilter leaves the numeric
-// index untouched, so after a filter narrows the list to one row the
-// cursor would otherwise land on whatever row holds that index in the
-// full list — not the row the user picked.
-func ResetFilterPreserveKey(l *List, keyOf func(list.Item) string) {
-	prevKey := ""
-	if selected := l.SelectedItem(); selected != nil {
-		prevKey = keyOf(selected)
+// ClearAppliedFilter keeps the exact row even when several rows share
+// a label. Bubbles records its original index when ranking the matches.
+func (l *List) ClearAppliedFilter() bool {
+	if l == nil || l.FilterState() != list.FilterApplied {
+		return false
+	}
+	index := 0
+	if l.SelectedItem() != nil {
+		index = l.GlobalIndex()
 	}
 	l.ResetFilter()
-	if !SelectByKey(l, prevKey, keyOf) {
-		ClampListSelection(l)
-	}
+	l.Select(index)
+	return true
 }
 
 // SetItemsPreserveKey replaces list items while keeping the cursor

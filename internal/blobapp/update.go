@@ -612,8 +612,7 @@ func (m Model) handleNormalKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) {
 	//  3. If blobs are marked → clear the marks (ExitVisualLine below).
 	//  4. Otherwise jump to the top of the list (ExitVisualLine below).
 	if m.Keymap.Cancel.Matches(key) {
-		if l := m.listForPane(m.focus); l != nil && l.FilterState() != list.Unfiltered {
-			ui.ResetFilterPreserveKey(l, m.keyForPane(m.focus))
+		if m.listForPane(m.focus).ClearAppliedFilter() {
 			return m, nil
 		}
 		if m.focus == blobsPane && m.hasActiveFilter() {

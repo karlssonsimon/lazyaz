@@ -626,15 +626,10 @@ func (m Model) handleVisualLineKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) 
 
 // handleNormalKey handles keys during normal browsing.
 func (m Model) handleNormalKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) {
-	// Esc peels selection state like a stack on the secrets pane:
-	//  1. If the bubbles list has an applied filter → clear it.
-	//  2. If marks exist → clear them.
-	//  3. Otherwise fall through.
-	if m.Keymap.Cancel.Matches(key) && m.focus == secretsPane {
-		if m.secretsList.FilterState() != list.Unfiltered {
-			m.secretsList.ResetFilter()
-			return m, nil
-		}
+	// Clear the filter before handling marks or navigation.
+	if m.Keymap.Cancel.Matches(key) && m.listForPane(m.focus).ClearAppliedFilter() {
+
+		return m, nil
 	}
 
 	switch {

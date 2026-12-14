@@ -348,13 +348,12 @@ func (m Model) handleListFilterKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) 
 }
 
 func (m Model) handleNormalKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) {
-	// Esc clears an applied filter on the settings pane first.
-	if m.Keymap.Cancel.Matches(key) && m.focus == settingsPane {
-		if m.settingsList.FilterState() != list.Unfiltered {
-			m.settingsList.ResetFilter()
+	// Clear the filter before handling marks or navigation.
+	if m.Keymap.Cancel.Matches(key) && m.listForPane(m.focus).ClearAppliedFilter() {
+		if m.focus == settingsPane {
 			m.syncValueToSelection()
-			return m, nil
 		}
+		return m, nil
 	}
 
 	if ui.ShouldQuit(key, m.Keymap.Quit, false) {

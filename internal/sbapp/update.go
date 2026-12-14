@@ -511,15 +511,12 @@ func (m Model) handleVisualLineKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) 
 }
 
 func (m Model) handleNormalKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) {
-	// Esc peels selection state like a stack on the messages pane:
-	//  1. If the bubbles list has an applied filter → clear it.
-	//  2. If marks exist → clear them (ExitVisualLine case below).
-	//  3. Otherwise fall through.
-	if m.Keymap.Cancel.Matches(key) && m.focus == messagesPane {
-		if m.messageList.FilterState() != list.Unfiltered {
-			m.messageList.ResetFilter()
-			return m, nil
+	// Clear the filter before handling marks or navigation.
+	if m.Keymap.Cancel.Matches(key) && m.listForPane(m.focus).ClearAppliedFilter() {
+		if m.focus == messagesPane && m.viewingMessage {
+			m.syncPreviewToSelection()
 		}
+		return m, nil
 	}
 
 	switch {
@@ -649,7 +646,8 @@ func (m *Model) syncPreviewToSelection() {
 		m.messageViewport.GotoTop()
 		return
 	}
-	if messageOperationKey(item.message) == messageOperationKey(m.selectedMessage) && messageOperationKey(item.message) != "" {
+	if key := messageOperationKey(item.message); key != "" && key == messageOperationKey(m.selectedMessage) &&
+		item.message.SequenceNumber == m.selectedMessage.SequenceNumber && item.message.FullBody == m.selectedMessage.FullBody {
 		return
 	}
 	m.selectedMessage = item.message
