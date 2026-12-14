@@ -2,6 +2,7 @@ package ui
 
 import (
 	icolor "image/color"
+	"sync"
 
 	"charm.land/lipgloss/v2"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -109,6 +110,8 @@ func AppBodyHeight(totalHeight int) int {
 	return height
 }
 
+var canvasPool sync.Pool
+
 // RenderCanvas takes rendered content (with ANSI codes) and draws it onto a
 // cell-buffer canvas. Any cell that doesn't have an explicit background color
 // gets filled with the given bg color. This solves the problem of ANSI resets
@@ -118,7 +121,10 @@ func RenderCanvas(content string, width, height int, bg icolor.Color) string {
 		return content
 	}
 
-	canvas := lipgloss.NewCanvas(width, height)
+	canvas, _ := canvasPool.Get().(*lipgloss.Canvas)
+	if canvas == nil || canvas.Width() != width || canvas.Height() != height {
+		canvas = lipgloss.NewCanvas(width, height)
+	}
 	layer := lipgloss.NewLayer(content)
 	canvas.Compose(layer)
 
@@ -137,5 +143,9 @@ func RenderCanvas(content string, width, height int, bg icolor.Color) string {
 		}
 	}
 
-	return canvas.Render()
+	frame := canvas.Render()
+	// Clear references to rendered text before returning the buffer.
+	canvas.Clear()
+	canvasPool.Put(canvas)
+	return frame
 }

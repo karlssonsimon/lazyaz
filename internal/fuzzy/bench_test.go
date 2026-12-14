@@ -28,3 +28,11 @@ func BenchmarkRanks200kExact(b *testing.B) {
 		Ranks("'2026/07", names)
 	}
 }
+
+func BenchmarkRanks200kFuzzyHits(b *testing.B) {
+	names := benchNames()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		Ranks("logap07", names)
+	}
+}

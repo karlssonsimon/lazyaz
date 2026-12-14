@@ -69,7 +69,7 @@ func (m *Model) transitionTo(pane int) {
 
 // navigablePanes returns the ordered list of pane indices the user can
 // cycle through.
-func (m Model) navigablePanes() []int {
+func (m *Model) navigablePanes() []int {
 	panes := []int{namespacesPane, entitiesPane}
 	if m.isTopicSelected() {
 		panes = append(panes, subscriptionsPane)

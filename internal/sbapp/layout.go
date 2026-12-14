@@ -80,7 +80,7 @@ const previewGutterMinDigits = 3
 
 // parentPane returns the logical parent pane index for the current
 // focus, skipping panes that aren't active. Returns -1 if none.
-func (m Model) parentPane() int {
+func (m *Model) parentPane() int {
 	panes := m.navigablePanes()
 	for i, p := range panes {
 		if p == m.focus && i > 0 {
@@ -92,7 +92,7 @@ func (m Model) parentPane() int {
 
 // childPane returns the logical child pane index for the current
 // focus, skipping panes that aren't active. Returns -1 if none.
-func (m Model) childPane() int {
+func (m *Model) childPane() int {
 	panes := m.navigablePanes()
 	for i, p := range panes {
 		if p == m.focus && i < len(panes)-1 {

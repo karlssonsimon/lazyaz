@@ -480,7 +480,7 @@ func (m Model) WithScheme(scheme ui.Scheme) tea.Model {
 }
 
 // isTopicSelected reports whether the currently selected entity is a topic.
-func (m Model) isTopicSelected() bool {
+func (m *Model) isTopicSelected() bool {
 	return m.currentEntity.Kind == servicebus.EntityTopic && m.currentEntity.Name != ""
 }
 

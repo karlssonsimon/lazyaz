@@ -211,11 +211,14 @@ func matchTerm(t term, input *util.Chars, withPos bool, slab *util.Slab) (score 
 
 // match evaluates the whole pattern against candidate: every OR set
 // must have at least one passing alternative.
-func (p Pattern) match(candidate string, withPos bool, slab *util.Slab) Result {
+func (p Pattern) match(candidate string, withPos bool, slab *util.Slab, scratch *[]byte) Result {
 	if p.Empty() {
 		return Result{Matched: true}
 	}
-	input := util.ToChars([]byte(strings.ToLower(candidate)))
+	// fzf only borrows these bytes for this match. Reuse them across
+	// candidates without retaining a large buffer between searches.
+	*scratch = append((*scratch)[:0], strings.ToLower(candidate)...)
+	input := util.ToChars(*scratch)
 	total := 0
 	var allPos []int
 	for _, set := range p.sets {
@@ -242,7 +245,11 @@ func (p Pattern) match(candidate string, withPos bool, slab *util.Slab) Result {
 			return Result{}
 		}
 		total += bestScore
-		allPos = append(allPos, bestPos...)
+		if allPos == nil {
+			allPos = bestPos
+		} else {
+			allPos = append(allPos, bestPos...)
+		}
 	}
 	if withPos {
 		sort.Ints(allPos)
@@ -264,7 +271,8 @@ func matchMode(pattern, candidate string, exact bool) Result {
 	}
 	slab := slabPool.Get().(*util.Slab)
 	defer slabPool.Put(slab)
-	return parsePattern(pattern, exact).match(candidate, true, slab)
+	var scratch []byte
+	return parsePattern(pattern, exact).match(candidate, true, slab, &scratch)
 }
 
 // Filter returns indices into items where the pattern matches, ordered
@@ -291,6 +299,7 @@ func filterMode[T any](pattern string, items []T, getter func(T) string, exact b
 	p := parsePattern(pattern, exact)
 	slab := slabPool.Get().(*util.Slab)
 	defer slabPool.Put(slab)
+	var scratch []byte
 
 	type scored struct {
 		index int
@@ -298,7 +307,7 @@ func filterMode[T any](pattern string, items []T, getter func(T) string, exact b
 	}
 	var matches []scored
 	for i, item := range items {
-		if r := p.match(getter(item), false, slab); r.Matched {
+		if r := p.match(getter(item), false, slab, &scratch); r.Matched {
 			matches = append(matches, scored{index: i, score: r.Score})
 		}
 	}
@@ -332,10 +341,11 @@ func Ranks(pattern string, targets []string) []RankedMatch {
 	p := ParsePattern(pattern)
 	slab := slabPool.Get().(*util.Slab)
 	defer slabPool.Put(slab)
+	var scratch []byte
 
 	var matches []RankedMatch
 	for i, target := range targets {
-		if r := p.match(target, true, slab); r.Matched {
+		if r := p.match(target, true, slab, &scratch); r.Matched {
 			matches = append(matches, RankedMatch{Index: i, Score: r.Score, Pos: r.Pos})
 		}
 	}
