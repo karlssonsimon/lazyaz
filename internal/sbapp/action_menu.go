@@ -545,9 +545,9 @@ func (m Model) ReleaseLocks(ctx context.Context) {
 	m.lockedMessages.Close(ctx)
 }
 
-// ReleaseLocksAsync is ReleaseLocks off the calling goroutine, for a
+// CloseTab is ReleaseLocks off the calling goroutine, for a
 // tab that is closed while the program carries on.
-func (m Model) ReleaseLocksAsync() {
+func (m Model) CloseTab() {
 	closeLockedAsync(m.lockedMessages)
 }
 

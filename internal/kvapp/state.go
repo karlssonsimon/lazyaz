@@ -1,6 +1,7 @@
 package kvapp
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -212,6 +213,8 @@ type Model struct {
 	// the map means the inspect strip should render the value in the clear.
 	// Cleared when the active subscription or vault changes so values from
 	// one tenant/vault don't leak across.
+	copyCancel       context.CancelFunc
+	copySpinnerID    int
 	revealGeneration uint64
 	revealedSecrets  map[string]string
 	revealedVersions map[string]string
@@ -278,12 +281,6 @@ type keyVersionsLoadedMsg struct {
 	done     bool
 	err      error
 	next     tea.Cmd
-}
-
-type secretValueYankedMsg struct {
-	secretName string
-	version    string
-	err        error
 }
 
 // secretRevealedMsg is the result of fetching a secret value purely for

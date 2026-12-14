@@ -183,6 +183,7 @@ func (m Model) inspectFooter(pane, contentWidth int) string {
 // A vault switch, refresh or write invalidates outstanding reads too.
 // A late response must never put an older value back on screen.
 func (m *Model) clearReveals() {
+	m.cancelCopy()
 	m.revealGeneration++
 	clear(m.revealedSecrets)
 	clear(m.revealedVersions)

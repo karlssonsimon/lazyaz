@@ -1,14 +1,10 @@
 package kvapp
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 	"sort"
-	"time"
 
 	"github.com/karlssonsimon/lazyaz/internal/appshell"
-	"github.com/karlssonsimon/lazyaz/internal/azure/keyvault"
 	"github.com/karlssonsimon/lazyaz/internal/keymap"
 	"github.com/karlssonsimon/lazyaz/internal/ui"
 
@@ -194,20 +190,10 @@ func (m Model) executeAction(act action) (Model, tea.Cmd) {
 		if !ok {
 			return m, nil
 		}
-		return m, func() tea.Msg {
-			if err := clipboard.WriteAll(item.secret.Name); err != nil {
-				return clipboardMsg{err: err}
-			}
-			return clipboardMsg{text: item.secret.Name}
-		}
+		return m.copyToClipboard(item.secret.Name)
 
-	case actionYankSecretValue:
-		item, ok := m.secretsList.SelectedItem().(secretItem)
-		if !ok {
-			return m, nil
-		}
-		m.StartLoading(m.focus, fmt.Sprintf("Fetching secret value for %s...", item.secret.Name))
-		return m, tea.Batch(m.Spinner.Tick, yankSecretValueCmd(m.service, m.currentVault, item.secret.Name, ""))
+	case actionYankSecretValue, actionYankSecretVersion:
+		return m.handleYank()
 
 	case actionYankMarkedAsJSON:
 		names := m.sortedMarkedSecretNames()
@@ -215,7 +201,7 @@ func (m Model) executeAction(act action) (Model, tea.Cmd) {
 			return m, nil
 		}
 		m.StartLoading(m.focus, fmt.Sprintf("Fetching %d secret values...", len(names)))
-		return m, tea.Batch(m.Spinner.Tick, yankMarkedSecretsAsJSONCmd(m.service, m.currentVault, names))
+		return m.copySecrets(names, "", true)
 
 	case actionClearMarks:
 		count := m.marked.Len()
@@ -226,14 +212,6 @@ func (m Model) executeAction(act action) (Model, tea.Cmd) {
 
 	case actionRevealSecret:
 		return m.toggleSecretReveal()
-
-	case actionYankSecretVersion:
-		item, ok := m.versionsList.SelectedItem().(versionItem)
-		if !ok {
-			return m, nil
-		}
-		m.StartLoading(m.focus, fmt.Sprintf("Fetching secret value for %s (version %s)...", m.currentSecret.Name, item.version.Version))
-		return m, tea.Batch(m.Spinner.Tick, yankSecretValueCmd(m.service, m.currentVault, m.currentSecret.Name, item.version.Version))
 
 	case actionToggleMark:
 		if m.focus == secretsPane {
@@ -378,37 +356,6 @@ func (m Model) renderActionMenu(base string) string {
 type clipboardMsg struct {
 	text string
 	err  error
-}
-
-type markedSecretsYankedMsg struct {
-	count int
-	err   error
-}
-
-func yankMarkedSecretsAsJSONCmd(svc *keyvault.Service, vault keyvault.Vault, names []string) tea.Cmd {
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		defer cancel()
-
-		result := make(map[string]string, len(names))
-		for _, name := range names {
-			value, err := svc.GetSecretValue(ctx, vault, name, "")
-			if err != nil {
-				return markedSecretsYankedMsg{err: fmt.Errorf("failed to fetch %s: %w", name, err)}
-			}
-			result[name] = value
-		}
-
-		data, err := json.MarshalIndent(result, "", "  ")
-		if err != nil {
-			return markedSecretsYankedMsg{err: err}
-		}
-
-		if err := clipboard.WriteAll(string(data)); err != nil {
-			return markedSecretsYankedMsg{err: err}
-		}
-		return markedSecretsYankedMsg{count: len(names)}
-	}
 }
 
 func (m Model) sortedMarkedSecretNames() []string {

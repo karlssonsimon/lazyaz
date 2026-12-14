@@ -8,7 +8,6 @@ import (
 	"github.com/karlssonsimon/lazyaz/internal/cache"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/atotto/clipboard"
 )
 
 func fetchVaultsCmd(svc *keyvault.Service, broker *cache.Broker[keyvault.Vault], subscriptionID string, seed []keyvault.Vault) tea.Cmd {
@@ -75,7 +74,7 @@ func fetchKeyVersionsCmd(svc *keyvault.Service, broker *cache.Broker[keyvault.Ke
 }
 
 // revealSecretValueCmd fetches a secret value for on-screen display only
-// (no clipboard write — that's yankSecretValueCmd's job). Same Azure call
+// (no clipboard write — that's the copy command's job). Same Azure call
 // as the yank path, different result message so update can route it to
 // the reveal map without touching the clipboard.
 func revealSecretValueCmd(generation uint64, svc *keyvault.Service, vault keyvault.Vault, secretName, version string) tea.Cmd {
@@ -84,20 +83,5 @@ func revealSecretValueCmd(generation uint64, svc *keyvault.Service, vault keyvau
 		defer cancel()
 		value, err := svc.GetSecretValue(ctx, vault, secretName, version)
 		return secretRevealedMsg{generation: generation, vault: vault, secretName: secretName, version: version, value: value, err: err}
-	}
-}
-
-func yankSecretValueCmd(svc *keyvault.Service, vault keyvault.Vault, secretName string, version string) tea.Cmd {
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-
-		value, err := svc.GetSecretValue(ctx, vault, secretName, version)
-		if err != nil {
-			return secretValueYankedMsg{secretName: secretName, version: version, err: err}
-		}
-
-		err = clipboard.WriteAll(value)
-		return secretValueYankedMsg{secretName: secretName, version: version, err: err}
 	}
 }

@@ -41,16 +41,7 @@ func (m Model) selectSubscription(sub azure.Subscription) (Model, tea.Cmd) {
 	// state. Otherwise the upload keeps writing blobs against the
 	// outgoing tenant's credential and the activity registry surfaces
 	// a stale entry whose context the user has already left.
-	if m.uploadCancelFn != nil {
-		m.uploadCancelFn()
-		m.uploadCancelFn = nil
-	}
-	if m.uploadActivityUnreg != nil {
-		m.uploadActivityUnreg()
-		m.uploadActivityUnreg = nil
-	}
-	m.uploadProgress = nil
-	m.uploadConflict = nil
+	m.cancelUpload()
 
 	m.hasAccount = false
 	m.hasContainer = false
@@ -388,4 +379,22 @@ func (m Model) selectContainer(container blob.ContainerInfo) (Model, tea.Cmd) {
 
 	m.StartLoading(blobsPane, fmt.Sprintf("Loading up to %d entries in %s/%s", defaultHierarchyBlobLoadLimit, m.currentAccount.Name, m.containerName))
 	return m, recordDeparture(m, depart, tea.Batch(m.Spinner.Tick, fetchHierarchyBlobsCmd(m.service, m.cache.blobs, m.currentAccount, m.containerName, m.prefix, defaultHierarchyBlobLoadLimit, m.blobs)))
+}
+
+func (m Model) CloseTab() {
+	m.cancelUpload()
+}
+
+func (m *Model) cancelUpload() {
+	if m.uploadCancelFn != nil {
+		m.uploadCancelFn()
+		m.uploadCancelFn = nil
+	}
+	if m.uploadActivityUnreg != nil {
+		m.uploadActivityUnreg()
+		m.uploadActivityUnreg = nil
+	}
+	m.uploadProgress = nil
+	m.uploadConflict = nil
+
 }

@@ -209,7 +209,7 @@ func TestReleaseLocksOnlyWhenHeld(t *testing.T) {
 		t.Fatal("fresh model reports held locks")
 	}
 	m.ReleaseLocks(context.Background())
-	m.ReleaseLocksAsync()
+	m.CloseTab()
 
 	m.lockedMessages = &servicebus.ReceivedMessages{}
 	if !m.HoldsLocks() {

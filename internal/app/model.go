@@ -292,10 +292,8 @@ func (m *Model) closeTab(idx int) {
 		return
 	}
 	closedID := m.tabs[idx].ID
-	// A Service Bus tab may hold messages received with lock; let them
-	// go rather than leave them locked until the lock runs out.
-	if sb, ok := m.tabs[idx].Model.(sbapp.Model); ok {
-		sb.ReleaseLocksAsync()
+	if tab, ok := m.tabs[idx].Model.(interface{ CloseTab() }); ok {
+		tab.CloseTab()
 	}
 	m.tabs = slices.Delete(m.tabs, idx, idx+1)
 	if idx < m.activeIdx {
@@ -331,6 +329,8 @@ func (m Model) ReleaseLocks(ctx context.Context) {
 	for _, t := range m.tabs {
 		if sb, ok := t.Model.(sbapp.Model); ok {
 			sb.ReleaseLocks(ctx)
+		} else if tab, ok := t.Model.(interface{ CloseTab() }); ok {
+			tab.CloseTab()
 		}
 	}
 }

@@ -105,8 +105,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case keyVersionsLoadedMsg:
 		return m.handleKeyVersionsLoaded(msg)
 
-	case secretValueYankedMsg:
-		return m.handleSecretValueYanked(msg)
+	case secretsCopiedMsg:
+		if msg.spinnerID != m.LoadingSpinnerID || m.copyCancel == nil {
+			return m, nil
+		}
+		m.copyCancel = nil
+		m.ClearLoading()
+		if msg.err != nil {
+			m.ResolveSpinner(msg.spinnerID, appshell.LevelError, fmt.Sprintf("Failed to copy secrets: %s", msg.err))
+		} else {
+			m.ResolveSpinner(msg.spinnerID, appshell.LevelSuccess, fmt.Sprintf("Copied %d secret value(s) to clipboard", msg.count))
+		}
+		return m, nil
 
 	case secretRevealedMsg:
 		return m.handleSecretRevealed(msg)
@@ -123,15 +133,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Dropped: filtering runs synchronously on each keystroke
 		// (ui.SyncFilter). These async results apply last-writer-wins,
 		// so a stale keystroke's result could overwrite a newer one.
-		return m, nil
-
-	case markedSecretsYankedMsg:
-		m.ClearLoading()
-		if msg.err != nil {
-			m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelError, fmt.Sprintf("Failed to yank secrets: %s", msg.err.Error()))
-		} else {
-			m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelSuccess, fmt.Sprintf("Yanked %d secrets as JSON to clipboard", msg.count))
-		}
 		return m, nil
 
 	case pasteResultMsg:
@@ -465,25 +466,6 @@ func (m Model) toggleSecretReveal() (Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) handleSecretValueYanked(msg secretValueYankedMsg) (Model, tea.Cmd) {
-	m.ClearLoading()
-	if msg.err != nil {
-		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelError, fmt.Sprintf("Failed to yank secret value: %s", msg.err.Error()))
-		return m, nil
-	}
-
-	label := msg.secretName
-	if msg.version != "" {
-		v := msg.version
-		if len(v) > 12 {
-			v = v[:12]
-		}
-		label = fmt.Sprintf("%s@%s", msg.secretName, v)
-	}
-	m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelSuccess, fmt.Sprintf("Yanked %s to clipboard", label))
-	return m, nil
-}
-
 func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 	key := msg.String()
 
@@ -768,7 +750,7 @@ func (m Model) handleYank() (Model, tea.Cmd) {
 			return m, nil
 		}
 		m.StartLoading(m.focus, fmt.Sprintf("Fetching secret value for %s...", item.secret.Name))
-		return m, tea.Batch(m.Spinner.Tick, yankSecretValueCmd(m.service, m.currentVault, item.secret.Name, ""))
+		return m.copySecrets([]string{item.secret.Name}, "", false)
 	}
 
 	if m.focus == versionsPane {
@@ -777,7 +759,7 @@ func (m Model) handleYank() (Model, tea.Cmd) {
 			return m, nil
 		}
 		m.StartLoading(m.focus, fmt.Sprintf("Fetching secret value for %s@%s...", m.currentSecret.Name, item.version.Version))
-		return m, tea.Batch(m.Spinner.Tick, yankSecretValueCmd(m.service, m.currentVault, m.currentSecret.Name, item.version.Version))
+		return m.copySecrets([]string{m.currentSecret.Name}, item.version.Version, false)
 	}
 
 	return m, nil
