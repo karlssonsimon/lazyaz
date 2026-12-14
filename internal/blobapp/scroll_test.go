@@ -241,3 +241,25 @@ func TestCountedMotionRefreshesVisualHighlight(t *testing.T) {
 		t.Errorf("highlight range = [%d,%d], want [0,3]", lo, hi)
 	}
 }
+
+func TestCountedHalfPageClampsToFilteredRows(t *testing.T) {
+	m := scrollModel(t, 500)
+	m.blobsList.SetFilterText("'blob-00")
+	m.vimr.Digit("3")
+	m.scrollFocusedHalfPage(1)
+	if got, want := m.blobsList.Index(), 3*(m.blobsList.Paginator.PerPage/2); got != want {
+		t.Fatalf("got %d, want %d", got, want)
+	}
+	for _, direction := range []int{1, -1} {
+		m.vimr.Digit("9")
+		m.vimr.Digit("9")
+		m.scrollFocusedHalfPage(direction)
+		want := 0
+		if direction > 0 {
+			want = len(m.blobsList.VisibleItems()) - 1
+		}
+		if got := m.blobsList.Index(); got != want {
+			t.Fatalf("index %d, want %d", got, want)
+		}
+	}
+}

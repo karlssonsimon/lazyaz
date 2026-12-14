@@ -46,13 +46,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.copyOverlay.TypeText(text)
 			return m, nil
 		default:
-			return m.updateFocusedList(msg)
+			cmd := m.updateFocusedList(msg)
+			return m, cmd
 		}
 	}
 
 	if cursorModel, cursorCmd := m.Cursor.Update(msg); cursorCmd != nil {
 		m.Cursor = cursorModel
-		_, listCmd := m.updateFocusedList(msg)
+		listCmd := m.updateFocusedList(msg)
 		return m, tea.Batch(cursorCmd, listCmd)
 	}
 
@@ -164,27 +165,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	return m.updateFocusedList(msg)
+	cmd := m.updateFocusedList(msg)
+	return m, cmd
 }
 
-func (m Model) updateFocusedList(msg tea.Msg) (Model, tea.Cmd) {
-	var cmd tea.Cmd
-	switch m.focus {
-	case namespacesPane:
-		cmd = ui.UpdateListSyncFilter(&m.namespacesList, msg)
-	case entitiesPane:
-		cmd = ui.UpdateListSyncFilter(&m.entitiesList, msg)
-	case subscriptionsPane:
-		cmd = ui.UpdateListSyncFilter(&m.subscriptionsList, msg)
-	case queueTypePane:
-		cmd = ui.UpdateListSyncFilter(&m.queueTypeList, msg)
-	case messagesPane:
-		cmd = ui.UpdateListSyncFilter(&m.messageList, msg)
-		if m.viewingMessage {
-			m.syncPreviewToSelection()
-		}
+func (m *Model) updateFocusedList(msg tea.Msg) tea.Cmd {
+	target := m.listForPane(m.focus)
+	if target == nil {
+		return nil
 	}
-	return m, cmd
+	cmd := ui.UpdateListSyncFilter(target, msg)
+	if m.focus == messagesPane && m.viewingMessage {
+		m.syncPreviewToSelection()
+	}
+	return cmd
 }
 
 type clipboardMsg struct {
@@ -464,7 +458,8 @@ func (m Model) handleListFilterKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) 
 		m.Notify(appshell.LevelInfo, fmt.Sprintf("Filter applied for %s", paneName(m.focus)))
 		return m, nil
 	}
-	return m.updateFocusedList(msg)
+	cmd := m.updateFocusedList(msg)
+	return m, cmd
 }
 
 func (m Model) handleVisualLineKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) {
@@ -507,12 +502,12 @@ func (m Model) handleVisualLineKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) 
 	// whenever the cursor actually moved so custom cursor bindings work
 	// too (the old check matched only the stock movement keys).
 	before := m.messageList.Index()
-	m2, cmd := m.updateFocusedList(msg)
-	if m2.focus == messagesPane && m2.visual.Active() && m2.messageList.Index() != before {
-		m2.refreshMessageSelectionDisplay()
-		m2.Notify(appshell.LevelInfo, fmt.Sprintf("Visual mode on. %d in range.", len(m2.visualSelectionIDs())))
+	cmd := m.updateFocusedList(msg)
+	if m.focus == messagesPane && m.visual.Active() && m.messageList.Index() != before {
+		m.refreshMessageSelectionDisplay()
+		m.Notify(appshell.LevelInfo, fmt.Sprintf("Visual mode on. %d in range.", len(m.visualSelectionIDs())))
 	}
-	return m2, cmd
+	return m, cmd
 }
 
 func (m Model) handleNormalKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) {
@@ -641,7 +636,8 @@ func (m Model) handleNormalKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) {
 		return m.handleBackspace()
 	}
 
-	return m.updateFocusedList(msg)
+	cmd := m.updateFocusedList(msg)
+	return m, cmd
 }
 
 func (m *Model) syncPreviewToSelection() {

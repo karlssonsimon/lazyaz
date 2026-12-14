@@ -139,21 +139,14 @@ func (m *Model) scrollFocusedHalfPage(direction int) {
 	if target == nil {
 		return
 	}
-	steps := ui.HalfPageStep(*target) * m.vimr.TakeCount()
-	for i := 0; i < steps; i++ {
-		if direction > 0 {
-			target.CursorDown()
-		} else {
-			target.CursorUp()
-		}
-	}
+	target.MoveCursor(direction * ui.HalfPageStep(*target) * m.vimr.TakeCount())
 
 	if m.focus == messagesPane && m.visual.Active() {
 		m.refreshMessageSelectionDisplay()
 	}
 }
 
-func (m Model) focusedListSettingFilter() bool {
+func (m *Model) focusedListSettingFilter() bool {
 	switch m.focus {
 	case namespacesPane:
 		return m.namespacesList.SettingFilter()

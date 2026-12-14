@@ -143,21 +143,14 @@ func (m *Model) scrollFocusedHalfPage(direction int) {
 		return
 	}
 
-	steps := ui.HalfPageStep(*target) * m.vimr.TakeCount()
-	for i := 0; i < steps; i++ {
-		if direction > 0 {
-			target.CursorDown()
-		} else {
-			target.CursorUp()
-		}
-	}
+	target.MoveCursor(direction * ui.HalfPageStep(*target) * m.vimr.TakeCount())
 
 	if m.focus == secretsPane && m.visual.Active() {
 		m.refreshSecretSelectionDisplay()
 	}
 }
 
-func (m Model) focusedListSettingFilter() bool {
+func (m *Model) focusedListSettingFilter() bool {
 	if target := m.listForPane(m.focus); target != nil {
 		return target.SettingFilter()
 	}

@@ -56,14 +56,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		default:
-			return m.updateFocusedList(msg)
+			cmd := m.updateFocusedList(msg)
+			return m, cmd
 		}
 	}
 
 	if cursorModel, cursorCmd := m.Cursor.Update(msg); cursorCmd != nil {
 		m.Cursor = cursorModel
-		m2, listCmd := m.updateFocusedList(msg)
-		return m2, tea.Batch(cursorCmd, listCmd)
+		listCmd := m.updateFocusedList(msg)
+		return m, tea.Batch(cursorCmd, listCmd)
 	}
 
 	switch msg := msg.(type) {
@@ -549,7 +550,8 @@ func (m Model) handleListFilterKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) 
 		return m, nil
 	}
 
-	return m.updateFocusedList(msg)
+	cmd := m.updateFocusedList(msg)
+	return m, cmd
 }
 
 // handlePasteModalKey routes keys to the paste modal. Submit dispatches
@@ -614,12 +616,12 @@ func (m Model) handleVisualLineKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) 
 	// whenever the cursor actually moved so custom cursor bindings work
 	// too (the old check matched only the stock movement keys).
 	before := m.secretsList.Index()
-	mdl, cmd := m.updateFocusedList(msg)
-	if mdl.visual.Active() && mdl.secretsList.Index() != before {
-		mdl.refreshSecretSelectionDisplay()
-		mdl.Notify(appshell.LevelInfo, fmt.Sprintf("Visual mode on. %d in range.", len(mdl.visualSelectionNames())))
+	cmd := m.updateFocusedList(msg)
+	if m.visual.Active() && m.secretsList.Index() != before {
+		m.refreshSecretSelectionDisplay()
+		m.Notify(appshell.LevelInfo, fmt.Sprintf("Visual mode on. %d in range.", len(m.visualSelectionNames())))
 	}
-	return mdl, cmd
+	return m, cmd
 }
 
 // handleNormalKey handles keys during normal browsing.
@@ -723,24 +725,17 @@ func (m Model) handleNormalKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) {
 		return m.handleBackspace()
 	}
 
-	return m.updateFocusedList(msg)
+	cmd := m.updateFocusedList(msg)
+	return m, cmd
 }
 
-// updateFocusedList forwards a message to the currently focused list
-// and returns the updated model.
-func (m Model) updateFocusedList(msg tea.Msg) (Model, tea.Cmd) {
-	var cmd tea.Cmd
-	switch m.focus {
-	case vaultsPane:
-		cmd = ui.UpdateListSyncFilter(&m.vaultsList, msg)
-	case kindPane:
-		cmd = ui.UpdateListSyncFilter(&m.kindList, msg)
-	case secretsPane:
-		cmd = ui.UpdateListSyncFilter(&m.secretsList, msg)
-	case versionsPane:
-		cmd = ui.UpdateListSyncFilter(&m.versionsList, msg)
+// updateFocusedList forwards a message to the currently focused list.
+func (m *Model) updateFocusedList(msg tea.Msg) tea.Cmd {
+	target := m.listForPane(m.focus)
+	if target == nil {
+		return nil
 	}
-	return m, cmd
+	return ui.UpdateListSyncFilter(target, msg)
 }
 
 func (m Model) handleYank() (Model, tea.Cmd) {

@@ -58,14 +58,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.promote.stores.TypeText(text)
 			return m, nil
 		default:
-			return m.updateFocusedList(msg)
+			cmd := m.updateFocusedList(msg)
+			return m, cmd
 		}
 	}
 
 	if cursorModel, cursorCmd := m.Cursor.Update(msg); cursorCmd != nil {
 		m.Cursor = cursorModel
-		m2, listCmd := m.updateFocusedList(msg)
-		return m2, tea.Batch(cursorCmd, listCmd)
+		listCmd := m.updateFocusedList(msg)
+		return m, tea.Batch(cursorCmd, listCmd)
 	}
 
 	switch msg := msg.(type) {
@@ -148,7 +149,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 
-	return m.updateFocusedList(msg)
+	cmd := m.updateFocusedList(msg)
+	return m, cmd
 }
 
 func (m Model) handleSubscriptionsLoaded(msg appshell.SubscriptionsLoadedMsg) (Model, tea.Cmd) {
@@ -341,7 +343,8 @@ func (m Model) handleListFilterKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) 
 		m.Notify(appshell.LevelInfo, fmt.Sprintf("Filter applied for %s", paneName(m.focus)))
 		return m, nil
 	}
-	return m.updateFocusedList(msg)
+	cmd := m.updateFocusedList(msg)
+	return m, cmd
 }
 
 func (m Model) handleNormalKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) {
@@ -445,7 +448,8 @@ func (m Model) handleNormalKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) {
 		return m.handleBackspace()
 	}
 
-	return m.updateFocusedList(msg)
+	cmd := m.updateFocusedList(msg)
+	return m, cmd
 }
 
 // handleVisualLineKey handles keys while a visual-line range is open on
@@ -507,25 +511,28 @@ func (m Model) handleVisualLineKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) 
 		return m, nil
 	}
 	before := m.settingsList.Index()
-	mdl, cmd := m.updateFocusedList(msg)
-	if mdl.visual.Active() && mdl.settingsList.Index() != before {
-		mdl.refreshSelectionDisplay()
+	cmd := m.updateFocusedList(msg)
+	if m.visual.Active() && m.settingsList.Index() != before {
+		m.refreshSelectionDisplay()
 	}
-	return mdl, cmd
+	return m, cmd
 }
 
 // updateFocusedList forwards a message to the focused list. Cursor
 // movement in the settings list drags the open value pane along.
-func (m Model) updateFocusedList(msg tea.Msg) (Model, tea.Cmd) {
-	var cmd tea.Cmd
-	switch m.focus {
-	case storesPane:
-		cmd = ui.UpdateListSyncFilter(&m.storesList, msg)
-	case settingsPane:
-		cmd = ui.UpdateListSyncFilter(&m.settingsList, msg)
-		m.syncValueToSelection()
-	case valuePane:
+func (m *Model) updateFocusedList(msg tea.Msg) tea.Cmd {
+	if m.focus == valuePane {
+		var cmd tea.Cmd
 		m.valueViewport, cmd = m.valueViewport.Update(msg)
+		return cmd
 	}
-	return m, cmd
+	target := m.listForPane(m.focus)
+	if target == nil {
+		return nil
+	}
+	cmd := ui.UpdateListSyncFilter(target, msg)
+	if m.focus == settingsPane {
+		m.syncValueToSelection()
+	}
+	return cmd
 }

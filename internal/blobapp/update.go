@@ -54,7 +54,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.copyOverlay.TypeText(text)
 			return m, nil
 		default:
-			return m.updateFocusedList(msg)
+			cmd := m.updateFocusedList(msg)
+			return m, cmd
 		}
 	}
 
@@ -63,8 +64,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if cursorModel, cursorCmd := m.Cursor.Update(msg); cursorCmd != nil {
 		m.Cursor = cursorModel
 		// Also forward to focused list so its built-in filter cursor blinks.
-		var listCmd tea.Cmd
-		m, listCmd = m.updateFocusedList(msg)
+		listCmd := m.updateFocusedList(msg)
 		return m, tea.Batch(cursorCmd, listCmd)
 	}
 
@@ -212,7 +212,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	// Fallthrough: propagate to focused list.
-	return m.updateFocusedList(msg)
+	cmd := m.updateFocusedList(msg)
+	return m, cmd
 }
 
 func (m Model) handleSubscriptionsLoaded(msg appshell.SubscriptionsLoadedMsg) (Model, tea.Cmd) {
@@ -541,13 +542,13 @@ func (m Model) handleListFilterKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) 
 		}
 		return m, cmd
 	}
-	m2, cmd := m.updateFocusedList(msg)
+	cmd := m.updateFocusedList(msg)
 	// Typing a filter while a visual range is active shifts visible
 	// indices under the highlight — recompute it per keystroke.
-	if m2.focus == blobsPane && m2.visual.Active() {
-		m2.refreshBlobSelectionDisplay()
+	if m.focus == blobsPane && m.visual.Active() {
+		m.refreshBlobSelectionDisplay()
 	}
-	return m2, cmd
+	return m, cmd
 }
 
 func (m Model) handleVisualLineKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) {
@@ -595,12 +596,12 @@ func (m Model) handleVisualLineKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) 
 	// whenever the cursor actually moved so custom cursor bindings work
 	// too (the old check matched only the stock movement keys).
 	before := m.blobsList.Index()
-	m2, cmd := m.updateFocusedList(msg)
-	if m2.focus == blobsPane && m2.visual.Active() && m2.blobsList.Index() != before {
-		m2.refreshBlobSelectionDisplay()
-		m2.Notify(appshell.LevelInfo, fmt.Sprintf("Visual mode on. %d in range.", m2.visualRangeCount()))
+	cmd := m.updateFocusedList(msg)
+	if m.focus == blobsPane && m.visual.Active() && m.blobsList.Index() != before {
+		m.refreshBlobSelectionDisplay()
+		m.Notify(appshell.LevelInfo, fmt.Sprintf("Visual mode on. %d in range.", m.visualRangeCount()))
 	}
-	return m2, cmd
+	return m, cmd
 }
 
 func (m Model) handleNormalKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) {
@@ -743,13 +744,14 @@ func (m Model) handleNormalKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) {
 		}
 	}
 
-	return m.updateFocusedList(msg)
+	cmd := m.updateFocusedList(msg)
+	return m, cmd
 }
 
-func (m Model) updateFocusedList(msg tea.Msg) (Model, tea.Cmd) {
+func (m *Model) updateFocusedList(msg tea.Msg) tea.Cmd {
 	target := m.listForPane(m.focus)
 	if target == nil {
-		return m, nil
+		return nil
 	}
-	return m, ui.UpdateListSyncFilter(target, msg)
+	return ui.UpdateListSyncFilter(target, msg)
 }
