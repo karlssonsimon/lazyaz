@@ -53,6 +53,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case m.copyOverlay.Active:
 			m.copyOverlay.TypeText(text)
 			return m, nil
+		case m.BufferSearchFocused() && m.preview.search.bar.InputOpen:
+			m.preview.search.bar.PasteText(text)
+			return m, nil
 		default:
 			cmd := m.updateFocusedList(msg)
 			return m, cmd

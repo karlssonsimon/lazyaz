@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"strings"
+	"unicode"
+
 	"charm.land/bubbles/v2/cursor"
 	"github.com/karlssonsimon/lazyaz/internal/keymap"
 )
@@ -85,6 +88,20 @@ func (s SearchBar) Active() bool {
 func (s *SearchBar) Clear() {
 	s.Pattern = SearchPattern{}
 	s.Close()
+}
+
+// PasteText keeps the prompt on one line even when a selection
+// includes a trailing newline or additional lines.
+func (s *SearchBar) PasteText(text string) {
+	if i := strings.IndexAny(text, "\r\n"); i >= 0 {
+		text = text[:i]
+	}
+	s.Input.Insert(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, text))
 }
 
 // HandleKey routes a keystroke to the open prompt. It reports whether

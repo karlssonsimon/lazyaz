@@ -916,3 +916,16 @@ func TestSearchLeavesNewerSpinnerAlone(t *testing.T) {
 		t.Fatal("search cleared another operation's loading state")
 	}
 }
+
+func TestSearchPasteAtCaret(t *testing.T) {
+	m := searchModel(t, "aβc")
+	bar := &m.preview.search.bar
+	bar.Open(ui.SearchForward)
+	bar.Input.SetValue("ac")
+	bar.Input.Cursor = 1
+	updated, _ := m.Update(tea.PasteMsg{Content: "β\r\n"})
+	input := updated.(Model).preview.search.bar.Input
+	if input.Value != "aβc" || input.Cursor != 2 {
+		t.Fatalf("got query %q with caret %d", input.Value, input.Cursor)
+	}
+}

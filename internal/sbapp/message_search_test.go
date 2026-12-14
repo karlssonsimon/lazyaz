@@ -390,3 +390,16 @@ func TestMessageBrowseUnchanged(t *testing.T) {
 		t.Fatal("browse y entered the capture")
 	}
 }
+
+func TestSearchPasteAtCaret(t *testing.T) {
+	m := messageSearchModel(t, "aβc")
+	bar := &m.messageSearch.bar
+	bar.Open(ui.SearchForward)
+	bar.Input.SetValue("ac")
+	bar.Input.Cursor = 1
+	updated, _ := m.Update(tea.PasteMsg{Content: "β\r\n"})
+	input := updated.(Model).messageSearch.bar.Input
+	if input.Value != "aβc" || input.Cursor != 2 {
+		t.Fatalf("got query %q with caret %d", input.Value, input.Cursor)
+	}
+}
