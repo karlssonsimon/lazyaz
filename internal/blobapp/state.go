@@ -625,7 +625,7 @@ func (m Model) Init() tea.Cmd {
 	cmds := []tea.Cmd{m.Spinner.Tick, cursor.Blink}
 	// Only fetch subscriptions from Azure if the picker is open.
 	if m.SubOverlay.Active {
-		cmds = append(cmds, appshell.FetchSubscriptionsCmd(m.service, m.cache.subscriptions, m.Tenant, m.Subscriptions))
+		cmds = append(cmds, m.FetchSubscriptionsCmd(m.service, m.cache.subscriptions))
 	}
 	// Standalone tabs (connection-string / Azurite) have a fixed single
 	// account seeded at construction — there's nothing to discover.

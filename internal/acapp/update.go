@@ -152,7 +152,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) handleSubscriptionsLoaded(msg appshell.SubscriptionsLoadedMsg) (Model, tea.Cmd) {
-	matched, selectPreferred, cmd := m.Model.HandleSubscriptionsLoaded(msg, m.cache.subscriptions)
+	matched, selectPreferred, cmd := m.Model.HandleSubscriptionsLoaded(msg)
 	if !selectPreferred {
 		return m, cmd
 	}
@@ -437,7 +437,7 @@ func (m Model) handleNormalKey(msg tea.KeyMsg, key string) (Model, tea.Cmd) {
 	case m.Keymap.SubscriptionPicker.Matches(key), m.Keymap.ReloadSubscriptions.Matches(key):
 		m.SubOverlay.Open()
 		m.StartLoading(-1, "Refreshing subscriptions...")
-		return m, tea.Batch(m.Spinner.Tick, appshell.FetchSubscriptionsCmd(m.service, m.cache.subscriptions, m.Tenant, m.Subscriptions))
+		return m, tea.Batch(m.Spinner.Tick, m.FetchSubscriptionsCmd(m.service, m.cache.subscriptions))
 	case m.Keymap.Inspect.Matches(key):
 		m.toggleInspect()
 		return m, nil

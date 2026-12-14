@@ -36,7 +36,7 @@ func scheduleRefreshTick() tea.Cmd {
 func (m Model) Init() tea.Cmd {
 	cmds := []tea.Cmd{m.Spinner.Tick, cursor.Blink, scheduleRefreshTick()}
 	if m.SubOverlay.Active || len(m.Subscriptions) == 0 {
-		cmds = append(cmds, appshell.FetchSubscriptionsCmd(m.service, m.stores.Subscriptions, m.Tenant, m.Subscriptions))
+		cmds = append(cmds, m.FetchSubscriptionsCmd(m.service, m.stores.Subscriptions))
 	}
 	if m.HasSubscription {
 		cmds = append(cmds, func() tea.Msg { return initialRefreshMsg{} })
@@ -135,6 +135,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) handleSubscriptionsLoaded(msg appshell.SubscriptionsLoadedMsg) (tea.Model, tea.Cmd) {
+	if msg.Tenant != m.Tenant {
+		return m, nil
+	}
 	m.Subscriptions = msg.Subscriptions
 	if m.SubOverlay.Active {
 		m.SubOverlay.Refilter(m.Subscriptions)
@@ -408,7 +411,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case km.ReloadSubscriptions.Matches(key):
 		m.Subscriptions = nil
 		m.SubOverlay.Open()
-		return m, appshell.FetchSubscriptionsCmd(m.service, m.stores.Subscriptions, m.Tenant, nil)
+		return m, m.FetchSubscriptionsCmd(m.service, m.stores.Subscriptions)
 	}
 
 	// Per-widget action keybinds. Each widget exposes its own actions

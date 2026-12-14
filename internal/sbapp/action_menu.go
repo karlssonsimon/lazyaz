@@ -433,7 +433,7 @@ func (m Model) executeActionWithCount(act action, count int) (Model, tea.Cmd) {
 	case actionSubscriptionPicker:
 		m.SubOverlay.Open()
 		m.StartLoading(-1, "Refreshing subscriptions...")
-		return m, tea.Batch(m.Spinner.Tick, appshell.FetchSubscriptionsCmd(m.service, m.cache.subscriptions, m.Tenant, m.Subscriptions))
+		return m, tea.Batch(m.Spinner.Tick, m.FetchSubscriptionsCmd(m.service, m.cache.subscriptions))
 
 	case actionThemePicker:
 		if !m.EmbeddedMode && !m.ThemeOverlay.Active {

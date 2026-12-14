@@ -19,12 +19,13 @@ type SubscriptionLister interface {
 }
 
 // FetchSubscriptionsCmd subscribes to the broker's subscription stream
-// for tenantID and emits SubscriptionsLoadedMsg pages.
-func FetchSubscriptionsCmd(svc SubscriptionLister, broker *cache.Broker[azure.Subscription], tenantID string, seed []azure.Subscription) tea.Cmd {
-	cmd, _ := broker.Subscribe(tenantID, seed, func(ctx context.Context, send func([]azure.Subscription)) error {
+// for the current tenant and emits SubscriptionsLoadedMsg pages.
+func (m *Model) FetchSubscriptionsCmd(svc SubscriptionLister, broker *cache.Broker[azure.Subscription]) tea.Cmd {
+	tenant, spinnerID := m.Tenant, m.LoadingSpinnerID
+	cmd, _ := broker.Subscribe(tenant, m.Subscriptions, func(ctx context.Context, send func([]azure.Subscription)) error {
 		return svc.ListSubscriptions(ctx, send)
 	}, func(p cache.Page[azure.Subscription]) tea.Msg {
-		return SubscriptionsLoadedMsg{Subscriptions: p.Items, Done: p.Done, Err: p.Err, Next: p.Next}
+		return SubscriptionsLoadedMsg{Tenant: tenant, spinnerID: spinnerID, Subscriptions: p.Items, Done: p.Done, Err: p.Err, Next: p.Next}
 	})
 	return cmd
 }
@@ -33,6 +34,8 @@ func FetchSubscriptionsCmd(svc SubscriptionLister, broker *cache.Broker[azure.Su
 // It fires once (done=true) at the end, or repeatedly during streaming loads
 // where `next` chains the follow-up command.
 type SubscriptionsLoadedMsg struct {
+	Tenant        string
+	spinnerID     int
 	Subscriptions []azure.Subscription
 	Done          bool
 	Err           error
@@ -111,15 +114,22 @@ func (m *Model) TryApplyPreferredSubscription() (azure.Subscription, bool) {
 
 // HandleSubscriptionsLoaded applies a streaming subscriptions page: it
 // updates Subscriptions, keeps an open picker overlay's filtered view in
-// sync, and on the final page caches the list in the broker and resolves
-// the loading spinner.
+// sync, and resolves its own loading spinner on the final page.
 //
 // Resolve this fetch before selection starts a new resource spinner.
 func (m *Model) HandleSubscriptionsLoaded(
 	msg SubscriptionsLoadedMsg,
-	broker *cache.Broker[azure.Subscription],
 ) (matched azure.Subscription, selectPreferred bool, cmd tea.Cmd) {
+	// The broker already cached this page under its original tenant.
+	// A picker selection can change both scope and loading state mid-stream.
+	if msg.Tenant != m.Tenant {
+		return azure.Subscription{}, false, nil
+	}
+	ownsSpinner := m.LoadingSpinnerID == msg.spinnerID
 	if msg.Err != nil {
+		if !ownsSpinner {
+			return azure.Subscription{}, false, nil
+		}
 		m.ClearLoading()
 		m.ResolveSpinner(m.LoadingSpinnerID, LevelError, fmt.Sprintf("Failed to load subscriptions: %s", msg.Err.Error()))
 		return azure.Subscription{}, false, nil
@@ -133,7 +143,9 @@ func (m *Model) HandleSubscriptionsLoaded(
 	}
 
 	if msg.Done {
-		broker.Set(m.Tenant, msg.Subscriptions)
+		if !ownsSpinner {
+			return azure.Subscription{}, false, nil
+		}
 		m.ClearLoading()
 		status := fmt.Sprintf("Loaded %d subscriptions in %s", len(msg.Subscriptions), time.Since(m.LoadingStartedAt).Round(time.Millisecond))
 		m.ResolveSpinner(m.LoadingSpinnerID, LevelSuccess, status)

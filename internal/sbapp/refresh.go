@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/karlssonsimon/lazyaz/internal/appshell"
 	"github.com/karlssonsimon/lazyaz/internal/azure/servicebus"
 	"github.com/karlssonsimon/lazyaz/internal/cache"
 	"github.com/karlssonsimon/lazyaz/internal/ui"
@@ -17,7 +16,7 @@ func (m Model) refresh() (Model, tea.Cmd) {
 	if !m.HasSubscription {
 		m.SubOverlay.Open()
 		m.StartLoading(-1, "Refreshing subscriptions...")
-		return m, tea.Batch(m.Spinner.Tick, appshell.FetchSubscriptionsCmd(m.service, m.cache.subscriptions, m.Tenant, m.Subscriptions))
+		return m, tea.Batch(m.Spinner.Tick, m.FetchSubscriptionsCmd(m.service, m.cache.subscriptions))
 	}
 
 	if !m.hasNamespace || m.focus == namespacesPane {
