@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os/exec"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/karlssonsimon/lazyaz/internal/acapp"
@@ -189,13 +188,6 @@ func NewModel(blobSvc *blob.Service, sbSvc *servicebus.Service, kvSvc *keyvault.
 	}
 	m.styles = ui.NewStyles(cfg.ActiveScheme())
 	m.icons = ui.NewIcons(cfg.NerdfontsEnabled())
-	// Anything the config or keymap loaders skipped is shown as a toast
-	// and kept in the notification history. Init starts the tick that
-	// lets the toast expire.
-	for _, warning := range cfg.Warnings {
-		m.notifier.Push(appshell.LevelWarn, warning)
-		m.toastTickActive = true
-	}
 	m.brokers.bindRegistry(m.sharedActivities)
 
 	// Last subscription used in a previous session (best-effort read,
@@ -208,16 +200,16 @@ func NewModel(blobSvc *blob.Service, sbSvc *servicebus.Service, kvSvc *keyvault.
 	}
 	m.lastPersistedSubID = lastSub
 
-	// Resolve configured startup tabs. Invalid kinds are skipped and
-	// surfaced as a warning on the first opened tab. If nothing valid
-	// remains, fall back to a single dashboard tab — it gives an
-	// at-a-glance view of all the data the explorers also surface.
-	var warnings []string
+	// Resolve configured startup tabs. Invalid kinds are skipped with a
+	// warning. If nothing valid remains, fall back to a single dashboard
+	// tab — it gives an at-a-glance view of all the data the explorers
+	// also surface.
+	warnings := slices.Clone(cfg.Warnings)
 	opened := 0
 	for _, tc := range cfg.Tabs {
 		kind, ok := TabKindFromString(tc.Kind)
 		if !ok {
-			warnings = append(warnings, fmt.Sprintf("unknown tab kind %q in config", tc.Kind))
+			warnings = append(warnings, fmt.Sprintf("config.json: %q is not a kind of tab, so that tab is skipped.", tc.Kind))
 			continue
 		}
 		preferred := tc.Subscription
@@ -232,8 +224,12 @@ func NewModel(blobSvc *blob.Service, sbSvc *servicebus.Service, kvSvc *keyvault.
 	}
 	m.activeIdx = 0
 
-	if len(warnings) > 0 && len(m.tabs) > 0 {
-		m.setTabStatus(0, "Config: "+strings.Join(warnings, "; "))
+	// Everything the config and keymap loaders skipped is shown as a
+	// toast and kept in the notification history. Init starts the tick
+	// that lets the toasts expire.
+	for _, warning := range warnings {
+		m.notifier.Push(appshell.LevelWarn, warning)
+		m.toastTickActive = true
 	}
 
 	return m

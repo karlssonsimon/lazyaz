@@ -441,3 +441,34 @@ func TestLoadConfigKeepsValidSettingsBesideBadOne(t *testing.T) {
 		t.Fatalf("got %q, %d", cfg.DownloadDir, cfg.ScrolloffValue())
 	}
 }
+
+func configWarnings(t *testing.T, config string) []string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(config), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return loadConfigFromDir(dir).Warnings
+}
+
+func TestLoadConfigWarnsAboutUnknownNames(t *testing.T) {
+	for _, tc := range []struct{ config, want string }{
+		{`{"them": "Nord"}`, `"them" is not a setting`},
+		{`{"theme": "No Such Theme"}`, `Theme "No Such Theme" not found`},
+	} {
+		warnings := configWarnings(t, tc.config)
+		if len(warnings) != 1 || !strings.Contains(warnings[0], tc.want) {
+			t.Fatalf("%s: warnings %q, want one mentioning %q", tc.config, warnings, tc.want)
+		}
+	}
+}
+
+// The keymap loader reads its own two settings from the same file.
+func TestLoadConfigAcceptsEveryDocumentedSetting(t *testing.T) {
+	config := `{"theme": "Default Dark", "download_dir": "~/x", "tabs": [], "nerdfonts": true, "scrolloff": 1,
+		"search_scan_limit_mb": 1, "yank_limit_mb": 1, "format_limit_mb": 1, "pim": {}, "update_check": true,
+		"keymap": "default", "bindings": {}}`
+	if warnings := configWarnings(t, config); len(warnings) != 0 {
+		t.Fatalf("warned: %q", warnings)
+	}
+}

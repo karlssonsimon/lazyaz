@@ -139,11 +139,6 @@ func (m Model) WithCredential(cred azcore.TokenCredential) tea.Model {
 	return m
 }
 
-func (m Model) WithNotification(level appshell.NotificationLevel, message string) tea.Model {
-	m.Notify(level, message)
-	return m
-}
-
 // SetSubscription overrides the embedded appshell.Model method to reset
 // per-subscription state and re-swap the credential for tenant-scoped
 // access (mirrors sbapp's pattern). Hydrates every cached layer the

@@ -43,18 +43,6 @@ func (m *Model) newAppConfigService() *appconfig.Service {
 	return appconfig.NewService(m.acSvc.Credential())
 }
 
-// setTabStatus pokes a status string into the given tab's appshell so
-// the user sees parent-level warnings (e.g. unknown tab kinds) on the
-// child's status bar — the parent has no status bar of its own.
-func (m *Model) setTabStatus(idx int, status string) {
-	if idx < 0 || idx >= len(m.tabs) {
-		return
-	}
-	if child, ok := m.tabs[idx].Model.(notifyingTab); ok {
-		m.tabs[idx].Model = child.WithNotification(appshell.LevelWarn, status)
-	}
-}
-
 func (m *Model) addTab(kind TabKind, preferredSub string) {
 	id := m.nextID
 	m.nextID++

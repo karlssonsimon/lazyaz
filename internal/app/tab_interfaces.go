@@ -2,17 +2,12 @@ package app
 
 import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/karlssonsimon/lazyaz/internal/appshell"
 	"github.com/karlssonsimon/lazyaz/internal/azure"
 	"github.com/karlssonsimon/lazyaz/internal/jumplist"
 	"github.com/karlssonsimon/lazyaz/internal/ui"
 
 	tea "charm.land/bubbletea/v2"
 )
-
-type notifyingTab interface {
-	WithNotification(appshell.NotificationLevel, string) tea.Model
-}
 
 type subscriptionTab interface {
 	CurrentSubscription() (azure.Subscription, bool)

@@ -450,11 +450,6 @@ func (m Model) WithCredential(cred azcore.TokenCredential) tea.Model {
 	return m
 }
 
-func (m Model) WithNotification(level appshell.NotificationLevel, message string) tea.Model {
-	m.Notify(level, message)
-	return m
-}
-
 func (m *Model) applyScheme(scheme ui.Scheme) {
 	m.SetScheme(scheme)
 	m.Styles.ApplyToLists([]*ui.List{

@@ -686,3 +686,16 @@ func TestConfigWarningsBecomeStartupNotifications(t *testing.T) {
 		t.Fatal("clean config raised a notification")
 	}
 }
+
+func TestUnknownStartupTabIsReported(t *testing.T) {
+	cfg := testConfig()
+	cfg.Tabs = []ui.TabConfig{{Kind: "blobb"}, {Kind: "keyvault"}}
+	m := NewModel(nil, nil, nil, nil, cfg, nil, keymap.Default())
+	entries := m.notifier.Snapshot()
+	if len(entries) != 1 || entries[0].Level != appshell.LevelWarn || !strings.Contains(entries[0].Message, `"blobb"`) {
+		t.Fatalf("notifications: %+v", entries)
+	}
+	if len(m.tabs) != 1 || m.tabs[0].Kind != TabKeyVault {
+		t.Fatalf("tabs: %+v", m.tabs)
+	}
+}

@@ -4,9 +4,11 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -39,9 +41,11 @@ func LoadConfig() Config {
 	return loadConfigFromDir(dir)
 }
 
+const defaultThemeName = "Default Dark"
+
 func loadConfigFromDir(dir string) Config {
 	cfg := Config{
-		ThemeName: "Default Dark",
+		ThemeName: defaultThemeName,
 	}
 
 	cfgFile := filepath.Join(dir, "config.json")
@@ -70,6 +74,13 @@ func loadConfigFromDir(dir string) Config {
 		cfg.Schemes = []Scheme{FallbackScheme()}
 	}
 
+	// Only a theme the user asked for is worth a warning: the built-in
+	// default can be absent when the themes directory isn't writable.
+	active := cfg.ActiveScheme()
+	if cfg.ThemeName != defaultThemeName && active.Name != cfg.ThemeName {
+		cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("Theme %q not found in themes/. Using %q.", cfg.ThemeName, active.Name))
+	}
+
 	return cfg
 }
 
@@ -88,7 +99,12 @@ func readSettings(cfg *Config, data []byte) {
 		names = append(names, name)
 	}
 	slices.Sort(names)
+	known := settingNames()
 	for _, name := range names {
+		if !known[name] {
+			cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("config.json: %q is not a setting, so it is ignored.", name))
+			continue
+		}
 		one, err := json.Marshal(map[string]json.RawMessage{name: settings[name]})
 		if err != nil {
 			continue
@@ -101,8 +117,22 @@ func readSettings(cfg *Config, data []byte) {
 		*cfg = next
 	}
 	if cfg.ThemeName == "" {
-		cfg.ThemeName = "Default Dark"
+		cfg.ThemeName = defaultThemeName
 	}
+}
+
+// settingNames lists what config.json may hold: the fields of Config,
+// plus the two settings the keymap loader reads from the same file.
+func settingNames() map[string]bool {
+	names := map[string]bool{"keymap": true, "bindings": true}
+	t := reflect.TypeFor[Config]()
+	for i := 0; i < t.NumField(); i++ {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		if name != "" && name != "-" {
+			names[name] = true
+		}
+	}
+	return names
 }
 
 func ensureStockThemes(themesDir string) {
