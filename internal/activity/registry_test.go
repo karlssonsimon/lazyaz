@@ -214,3 +214,16 @@ func TestConcurrentUnsubscribeAndNotify(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func BenchmarkPollCompletedActivities(b *testing.B) {
+	r := NewRegistry()
+	for i := 0; i < maxTerminal; i++ {
+		a := newFakeActivity(fmt.Sprint(i), KindFetch)
+		a.setSnap(Snapshot{Status: StatusDone})
+		r.Register(a)
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		r.tickOnce()
+	}
+}

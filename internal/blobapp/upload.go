@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/karlssonsimon/lazyaz/internal/activity"
@@ -287,6 +288,7 @@ func (s serviceUploader) UploadBlob(ctx context.Context, blobName, localPath, et
 // uploadProgress captures the live state of an in-flight upload. Lives
 // on the Model while the upload runs and drives the progress panel.
 type uploadProgress struct {
+	mu                sync.Mutex // Activity polls on a separate goroutine.
 	totalBytes        int64
 	uploadedBytes     int64
 	currentFile       string
@@ -500,11 +502,13 @@ func (m Model) finishUpload(msg uploadDoneMsg) (Model, tea.Cmd) {
 	m.uploadConflict = nil
 	m.uploadCancelFn = nil
 	if m.uploadProgress != nil {
+		m.uploadProgress.mu.Lock()
 		m.uploadProgress.done = true
 		m.uploadProgress.cancelled = msg.cancelled
 		m.uploadProgress.errors = msg.failed
 		m.uploadProgress.skipped = msg.skipped
 		m.uploadProgress.finishedAt = time.Now()
+		m.uploadProgress.mu.Unlock()
 	}
 
 	totalForMsg := 0
@@ -606,6 +610,8 @@ func (a *uploadActivity) Snapshot() activity.Snapshot {
 	if up == nil {
 		return activity.Snapshot{Status: activity.StatusCancelled}
 	}
+	up.mu.Lock()
+	defer up.mu.Unlock()
 	status := activity.StatusRunning
 	switch {
 	case up.done && up.cancelled:
@@ -652,6 +658,8 @@ func (m *Model) resolveConflict(answer conflictAnswer) {
 		// Roll the upload's clock forward by the time spent waiting on
 		// the prompt — otherwise elapsed / ETA keep ticking during a
 		// paused upload, which is misleading.
+		m.uploadProgress.mu.Lock()
+		defer m.uploadProgress.mu.Unlock()
 		if m.uploadProgress.waitingInput && !m.uploadProgress.waitingInputSince.IsZero() {
 			pause := time.Since(m.uploadProgress.waitingInputSince)
 			m.uploadProgress.startedAt = m.uploadProgress.startedAt.Add(pause)
@@ -670,26 +678,23 @@ func formatUploadDest(destPrefix string) string {
 }
 
 func (m *Model) applyUploadProgress(event tea.Msg) {
+	up := m.uploadProgress
+	if up == nil {
+		return
+	}
+	up.mu.Lock()
+	defer up.mu.Unlock()
 	switch msg := event.(type) {
 	case uploadStartedMsg:
-		if m.uploadProgress != nil {
-			m.uploadProgress.total = msg.fileCount
-			m.uploadProgress.totalBytes = msg.totalBytes
-		}
-
+		up.total = msg.fileCount
+		up.totalBytes = msg.totalBytes
 	case uploadProgressMsg:
-		if m.uploadProgress != nil {
-			m.uploadProgress.uploadedBytes += msg.bytesDelta
-			m.uploadProgress.currentFile = msg.currentFile
-			m.updateUploadThroughput()
-		}
-
+		up.uploadedBytes += msg.bytesDelta
+		up.currentFile = msg.currentFile
+		m.updateUploadThroughput()
 	case uploadConflictMsg:
 		m.uploadConflict = &pendingConflict{blobName: msg.blobName, reply: msg.reply}
-		if m.uploadProgress != nil {
-			m.uploadProgress.waitingInput = true
-			m.uploadProgress.waitingInputSince = time.Now()
-		}
-
+		up.waitingInput = true
+		up.waitingInputSince = time.Now()
 	}
 }

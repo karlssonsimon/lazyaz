@@ -106,40 +106,21 @@ func (r *Registry) Events() (ch <-chan Event, cancel func()) {
 	}
 }
 
-// Cleanup caps the number of retained terminal-status activities at
-// maxTerminal. When the cap is exceeded, the oldest (by FinishedAt)
-// are dropped. Running / WaitingInput activities are never touched.
-// Called automatically on each tick; exported for tests.
-func (r *Registry) Cleanup() {
-	r.mu.Lock()
-	type entry struct {
-		id         string
-		finishedAt time.Time
-	}
-	var terminals []entry
-	for id, a := range r.activities {
-		snap := a.Snapshot()
-		if !snap.Status.Terminal() {
-			continue
+// Cleanup applies the same retention limit as the periodic poll.
+func (r *Registry) Cleanup() { r.tickOnce() }
+
+func (r *Registry) trimLocked(terminalCount int) {
+	ids := make([]string, 0, terminalCount)
+	for id, snap := range r.lastSnap {
+		if snap.Status.Terminal() {
+			ids = append(ids, id)
 		}
-		// A zero FinishedAt sorts as oldest, so unstamped activities
-		// are the first to go if we hit the cap.
-		terminals = append(terminals, entry{id, snap.FinishedAt})
 	}
-	if len(terminals) <= maxTerminal {
-		r.mu.Unlock()
-		return
+	sort.Slice(ids, func(i, j int) bool { return r.lastSnap[ids[i]].FinishedAt.Before(r.lastSnap[ids[j]].FinishedAt) })
+	for _, id := range ids[:terminalCount-maxTerminal] {
+		delete(r.activities, id)
+		delete(r.lastSnap, id)
 	}
-	sort.Slice(terminals, func(i, j int) bool {
-		return terminals[i].finishedAt.Before(terminals[j].finishedAt)
-	})
-	toRemove := len(terminals) - maxTerminal
-	for i := 0; i < toRemove; i++ {
-		delete(r.activities, terminals[i].id)
-		delete(r.lastSnap, terminals[i].id)
-	}
-	r.mu.Unlock()
-	r.notify()
 }
 
 func (r *Registry) notify() {
@@ -155,15 +136,29 @@ func (r *Registry) notify() {
 }
 
 func (r *Registry) tickOnce() {
-	r.Cleanup()
 	r.mu.Lock()
 	changed := false
+	terminalCount := 0
 	for id, a := range r.activities {
+		// Terminal activities cannot transition again. Avoid reacquiring
+		// their locks and comparing the same snapshots every quarter second.
+		prev := r.lastSnap[id]
+		if prev.Status.Terminal() {
+			terminalCount++
+			continue
+		}
 		cur := a.Snapshot()
-		if !reflect.DeepEqual(r.lastSnap[id], cur) {
+		if cur.Status.Terminal() {
+			terminalCount++
+		}
+		if !reflect.DeepEqual(prev, cur) {
 			r.lastSnap[id] = cur
 			changed = true
 		}
+	}
+	if terminalCount > maxTerminal {
+		r.trimLocked(terminalCount)
+		changed = true
 	}
 	r.mu.Unlock()
 	if changed {

@@ -623,3 +623,24 @@ func TestCancelledUploadDuringPreflight(t *testing.T) {
 		t.Fatalf("expected cancellation, got %+v", done)
 	}
 }
+
+func TestActivityCanPollDuringUpload(t *testing.T) {
+	m := NewModel(nil, testConfig, nil)
+	m.uploadProgress = &uploadProgress{}
+	a := &uploadActivity{progress: m.uploadProgress}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 100; i++ {
+			a.Snapshot()
+		}
+	}()
+	for i := 0; i < 100; i++ {
+		m.applyUploadProgress(uploadProgressMsg{bytesDelta: 1})
+	}
+	m.finishUpload(uploadDoneMsg{})
+	<-done
+	if got := a.Snapshot().DoneBytes; got != 100 {
+		t.Fatalf("reported %d bytes", got)
+	}
+}
