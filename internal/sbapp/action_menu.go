@@ -346,7 +346,7 @@ func (m Model) executeActionWithCount(act action, count int) (Model, tea.Cmd) {
 			}
 			m.StartLoading(m.focus, fmt.Sprintf("Completing %d message(s)...", len(targets)))
 			return m, tea.Batch(m.Spinner.Tick,
-				completeDLQMarkedCmd(m.lockedMessages, targets))
+				completeDLQMarkedCmd(m.LoadingSpinnerID, m.lockedMessages, targets))
 		}
 		return m, nil
 
@@ -361,7 +361,7 @@ func (m Model) executeActionWithCount(act action, count int) (Model, tea.Cmd) {
 			m.StartLoading(m.focus, "Requeuing all DLQ messages...")
 			_, dead := m.currentMessageCounts()
 			return m, tea.Batch(m.Spinner.Tick,
-				requeueAllDLQCmd(m.Activities, m.service, m.currentNS, m.currentEntity.Name, m.currentSubName, int(dead)))
+				requeueAllDLQCmd(m.LoadingSpinnerID, m.Activities, m.service, m.currentNS, m.currentEntity.Name, m.currentSubName, int(dead)))
 		}
 		return m, nil
 
@@ -386,7 +386,7 @@ func (m Model) executeActionWithCount(act action, count int) (Model, tea.Cmd) {
 		}
 		m.StartLoading(m.focus, "Abandoning locks...")
 		return m, tea.Batch(m.Spinner.Tick,
-			abandonDLQCmd(m.lockedMessages))
+			abandonDLQCmd(m.LoadingSpinnerID, m.lockedMessages))
 
 	case actionSortEntities:
 		m.entitySortOverlay.open(m.entitySortField, m.entitySortDesc)
@@ -482,7 +482,7 @@ func (m Model) openRequeueConfirm() (Model, tea.Cmd) {
 		}
 		m.StartLoading(m.focus, fmt.Sprintf("Requeuing %d message(s)...", len(targets)))
 		return m, tea.Batch(m.Spinner.Tick,
-			requeueDLQMarkedCmd(m.service, m.currentNS, m.currentEntity.Name, m.lockedMessages, targets))
+			requeueDLQMarkedCmd(m.LoadingSpinnerID, m.service, m.currentNS, m.currentEntity.Name, m.lockedMessages, targets))
 	}
 	return m, nil
 }
@@ -560,7 +560,7 @@ func (m *Model) abandonLockedIfHeld() tea.Cmd {
 	}
 	locked := m.lockedMessages
 	m.lockedMessages = nil
-	return abandonDLQCmd(locked)
+	return abandonDLQCmd(0, locked)
 }
 
 // doPeek fires a peek command for the current scope, for count

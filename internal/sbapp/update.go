@@ -8,6 +8,7 @@ import (
 	"github.com/karlssonsimon/lazyaz/internal/activity"
 	"github.com/karlssonsimon/lazyaz/internal/appshell"
 	"github.com/karlssonsimon/lazyaz/internal/azure/servicebus"
+	"github.com/karlssonsimon/lazyaz/internal/cache"
 	"github.com/karlssonsimon/lazyaz/internal/keymap"
 	"github.com/karlssonsimon/lazyaz/internal/ui"
 	"github.com/karlssonsimon/lazyaz/internal/vim"
@@ -244,6 +245,16 @@ func (m Model) handleEntitiesLoaded(msg entitiesLoadedMsg) (Model, tea.Cmd) {
 	return m, msg.next
 }
 
+func (m *Model) setTopicSubscriptions(subs []servicebus.TopicSubscription) {
+	m.subscriptions = subs
+	ui.SetItemsPreserveKey(&m.subscriptionsList, subscriptionsToItems(subs), subscriptionItemKey)
+	m.subscriptionsList.Title = fmt.Sprintf("Subscriptions (%d)", len(subs))
+
+	if m.hasPeekTarget && m.currentSubName != "" {
+		m.buildQueueTypeItems()
+	}
+}
+
 func (m Model) handleTopicSubscriptionsLoaded(msg topicSubscriptionsLoadedMsg) (Model, tea.Cmd) {
 	if !m.hasNamespace || m.currentNS.Name != msg.namespace.Name {
 		return m, nil
@@ -257,10 +268,7 @@ func (m Model) handleTopicSubscriptionsLoaded(msg topicSubscriptionsLoadedMsg) (
 		return m, nil
 	}
 
-	m.subscriptions = msg.subs
-	ui.SetItemsPreserveKey(&m.subscriptionsList, subscriptionsToItems(msg.subs), subscriptionItemKey)
-	m.subscriptionsList.Title = fmt.Sprintf("Subscriptions (%d)", len(msg.subs))
-
+	m.setTopicSubscriptions(msg.subs)
 	if msg.done {
 		status := fmt.Sprintf("Loaded %d subscriptions for topic %s in %s", len(m.subscriptions), msg.topicName, time.Since(m.LoadingStartedAt).Round(time.Millisecond))
 		m.ClearLoading()
@@ -339,14 +347,25 @@ func distinctSessions(msgs []servicebus.PeekedMessage) int {
 }
 
 func (m Model) handleEntitiesRefreshed(msg entitiesRefreshedMsg) (Model, tea.Cmd) {
-	if !m.hasNamespace || msg.namespace.Name != m.currentNS.Name {
+	if !m.hasNamespace || msg.namespace != m.currentNS {
+		return m, nil
+	}
+	if msg.topic != "" && (!m.isTopicSelected() || m.currentEntity.Name != msg.topic) {
 		return m, nil
 	}
 	if msg.err != nil {
+		m.Notify(appshell.LevelWarn, fmt.Sprintf("Could not refresh counts in %s: %s", msg.namespace.Name, msg.err))
 		return m, nil
 	}
+	if msg.topic != "" {
+		m.cache.topicSubs.Set(cache.Key(m.CurrentSub.ID, msg.namespace.Name, msg.topic), msg.subs)
+		m.setTopicSubscriptions(msg.subs)
+		return m, nil
+	}
+	m.cache.entities.Set(cache.Key(m.CurrentSub.ID, msg.namespace.Name), msg.entities)
 	m.entities = msg.entities
 	m.rebuildEntitiesItems()
+	m.entitiesList.Title = m.entitiesPaneTitle()
 	// Sync currentEntity so queue type counts reflect the latest data.
 	if m.hasPeekTarget {
 		for _, e := range m.entities {
@@ -402,19 +421,21 @@ func (m Model) handleMessagesReceived(msg messagesReceivedMsg) (Model, tea.Cmd) 
 }
 
 func (m Model) handleDLQComplete(msg dlqCompleteMsg) (Model, tea.Cmd) {
-	m.ClearLoading()
+	if m.LoadingSpinnerID == msg.spinnerID {
+		m.ClearLoading()
+	}
 	if msg.err != nil {
 		partial := ""
 		if len(msg.completed) > 0 {
 			partial = fmt.Sprintf(" (%d completed before error)", len(msg.completed))
 		}
-		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelError, fmt.Sprintf("Failed to complete messages%s: %s", partial, msg.err.Error()))
+		m.ResolveSpinner(msg.spinnerID, appshell.LevelError, fmt.Sprintf("Failed to complete messages%s: %s", partial, msg.err.Error()))
 	} else {
 		queueWord := "queue"
 		if m.deadLetter {
 			queueWord = "DLQ"
 		}
-		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelSuccess, fmt.Sprintf("Completed %d message(s) (removed from %s)", len(msg.completed), queueWord))
+		m.ResolveSpinner(msg.spinnerID, appshell.LevelSuccess, fmt.Sprintf("Completed %d message(s) (removed from %s)", len(msg.completed), queueWord))
 	}
 	// Only mutate the view when the result belongs to the lock session
 	// still on screen (see handleDLQAbandon).
@@ -425,22 +446,24 @@ func (m Model) handleDLQComplete(msg dlqCompleteMsg) (Model, tea.Cmd) {
 		m.clearScopeMarks()
 		m.refreshMessageSelectionDisplay()
 	}
-	if len(msg.completed) > 0 && m.hasNamespace {
-		return m, refreshEntitiesCmd(m.service, m.currentNS)
+	if len(msg.completed) > 0 && m.hasNamespace && msg.locked == m.lockedMessages {
+		return m, m.refreshCountsCmd()
 	}
 	return m, nil
 }
 
 func (m Model) handleDLQRequeue(msg dlqRequeueMsg) (Model, tea.Cmd) {
-	m.ClearLoading()
+	if m.LoadingSpinnerID == msg.spinnerID {
+		m.ClearLoading()
+	}
 	if msg.err != nil {
 		partial := ""
 		if len(msg.requeued) > 0 {
 			partial = fmt.Sprintf(" (%d requeued before error)", len(msg.requeued))
 		}
-		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelError, fmt.Sprintf("Failed to requeue messages%s: %s", partial, msg.err.Error()))
+		m.ResolveSpinner(msg.spinnerID, appshell.LevelError, fmt.Sprintf("Failed to requeue messages%s: %s", partial, msg.err.Error()))
 	} else {
-		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelSuccess, fmt.Sprintf("Requeued %d message(s) to active queue", len(msg.requeued)))
+		m.ResolveSpinner(msg.spinnerID, appshell.LevelSuccess, fmt.Sprintf("Requeued %d message(s) to active queue", len(msg.requeued)))
 	}
 	// Only mutate the view when the result belongs to the lock session
 	// still on screen — a late result from a scope the user has left
@@ -452,14 +475,16 @@ func (m Model) handleDLQRequeue(msg dlqRequeueMsg) (Model, tea.Cmd) {
 		m.clearScopeMarks()
 		m.refreshMessageSelectionDisplay()
 	}
-	if len(msg.requeued) > 0 && m.hasNamespace {
-		return m, refreshEntitiesCmd(m.service, m.currentNS)
+	if len(msg.requeued) > 0 && m.hasNamespace && msg.locked == m.lockedMessages {
+		return m, m.refreshCountsCmd()
 	}
 	return m, nil
 }
 
 func (m Model) handleDLQAbandon(msg dlqAbandonMsg) (Model, tea.Cmd) {
-	m.ClearLoading()
+	if m.LoadingSpinnerID == msg.spinnerID {
+		m.ClearLoading()
+	}
 	// Abandon also fires when the user navigates away from a locked
 	// view (abandonLockedIfHeld nils lockedMessages first). Only clear
 	// the pane when the released session is the one still displayed —
@@ -468,10 +493,13 @@ func (m Model) handleDLQAbandon(msg dlqAbandonMsg) (Model, tea.Cmd) {
 	if msg.locked == m.lockedMessages {
 		m.resetLockedView() // receiver already closed by the command
 	}
+	if msg.spinnerID == 0 && msg.err == nil {
+		return m, nil
+	}
 	if msg.err != nil {
-		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelError, fmt.Sprintf("Failed to abandon: %s", msg.err.Error()))
+		m.ResolveSpinner(msg.spinnerID, appshell.LevelError, fmt.Sprintf("Failed to abandon: %s", msg.err.Error()))
 	} else {
-		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelSuccess, "Locks released")
+		m.ResolveSpinner(msg.spinnerID, appshell.LevelSuccess, "Locks released")
 	}
 	return m, nil
 }
@@ -520,58 +548,64 @@ func (m *Model) removeLockedMessage(messageKey string) {
 }
 
 func (m Model) handleDLQRequeueAll(msg dlqRequeueAllMsg) (Model, tea.Cmd) {
-	m.ClearLoading()
+	if m.LoadingSpinnerID == msg.spinnerID {
+		m.ClearLoading()
+	}
 	if errors.Is(msg.err, activity.ErrStopped) {
-		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelWarn, fmt.Sprintf("Stopped after requeuing %d messages", msg.requeued))
+		m.ResolveSpinner(msg.spinnerID, appshell.LevelWarn, fmt.Sprintf("Stopped after requeuing %d messages", msg.requeued))
 	} else if msg.err != nil {
 		partial := ""
 		if msg.requeued > 0 {
 			partial = fmt.Sprintf(" (%d requeued before error)", msg.requeued)
 		}
-		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelError, fmt.Sprintf("Failed to requeue DLQ messages%s: %s", partial, msg.err.Error()))
+		m.ResolveSpinner(msg.spinnerID, appshell.LevelError, fmt.Sprintf("Failed to requeue DLQ messages%s: %s", partial, msg.err.Error()))
 	} else {
-		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelSuccess, fmt.Sprintf("Requeued %d DLQ messages to active queue", msg.requeued))
+		m.ResolveSpinner(msg.spinnerID, appshell.LevelSuccess, fmt.Sprintf("Requeued %d DLQ messages to active queue", msg.requeued))
 	}
 	// Refresh entity counts to reflect the change.
-	if m.hasNamespace {
-		return m, refreshEntitiesCmd(m.service, m.currentNS)
+	if m.hasNamespace && m.currentNS == msg.source {
+		return m, m.refreshCountsCmd()
 	}
 	return m, nil
 }
 
 func (m Model) handleMoveAllDone(msg moveAllDoneMsg) (Model, tea.Cmd) {
-	m.ClearLoading()
+	if m.LoadingSpinnerID == msg.spinnerID {
+		m.ClearLoading()
+	}
 	kind := "active"
 	if msg.deadLetter {
 		kind = "DLQ"
 	}
 	if errors.Is(msg.err, activity.ErrStopped) {
-		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelWarn, fmt.Sprintf("Stopped after moving %d messages", msg.moved))
+		m.ResolveSpinner(msg.spinnerID, appshell.LevelWarn, fmt.Sprintf("Stopped after moving %d messages", msg.moved))
 	} else if msg.err != nil {
 		partial := ""
 		if msg.moved > 0 {
 			partial = fmt.Sprintf(" (%d moved before error)", msg.moved)
 		}
-		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelError, fmt.Sprintf("Failed to move %s messages%s: %s", kind, partial, msg.err.Error()))
+		m.ResolveSpinner(msg.spinnerID, appshell.LevelError, fmt.Sprintf("Failed to move %s messages%s: %s", kind, partial, msg.err.Error()))
 	} else {
-		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelSuccess, fmt.Sprintf("Moved %d %s messages", msg.moved, kind))
+		m.ResolveSpinner(msg.spinnerID, appshell.LevelSuccess, fmt.Sprintf("Moved %d %s messages", msg.moved, kind))
 	}
-	if m.hasNamespace {
-		return m, refreshEntitiesCmd(m.service, m.currentNS)
+	if m.hasNamespace && m.currentNS == msg.source {
+		return m, m.refreshCountsCmd()
 	}
 	return m, nil
 }
 
 func (m Model) handleMoveMarkedDone(msg moveMarkedDoneMsg) (Model, tea.Cmd) {
-	m.ClearLoading()
+	if m.LoadingSpinnerID == msg.spinnerID {
+		m.ClearLoading()
+	}
 	if msg.err != nil {
 		partial := ""
 		if len(msg.moved) > 0 {
 			partial = fmt.Sprintf(" (%d moved before error)", len(msg.moved))
 		}
-		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelError, fmt.Sprintf("Failed to move messages%s: %s", partial, msg.err.Error()))
+		m.ResolveSpinner(msg.spinnerID, appshell.LevelError, fmt.Sprintf("Failed to move messages%s: %s", partial, msg.err.Error()))
 	} else {
-		m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelSuccess, fmt.Sprintf("Moved %d message(s)", len(msg.moved)))
+		m.ResolveSpinner(msg.spinnerID, appshell.LevelSuccess, fmt.Sprintf("Moved %d message(s)", len(msg.moved)))
 	}
 	// Only mutate the view when the result belongs to the lock session
 	// still on screen (see handleDLQAbandon).
@@ -582,8 +616,8 @@ func (m Model) handleMoveMarkedDone(msg moveMarkedDoneMsg) (Model, tea.Cmd) {
 		m.clearScopeMarks()
 		m.refreshMessageSelectionDisplay()
 	}
-	if len(msg.moved) > 0 && m.hasNamespace {
-		return m, refreshEntitiesCmd(m.service, m.currentNS)
+	if len(msg.moved) > 0 && m.hasNamespace && msg.locked == m.lockedMessages {
+		return m, m.refreshCountsCmd()
 	}
 	return m, nil
 }

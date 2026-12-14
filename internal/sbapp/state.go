@@ -282,43 +282,53 @@ type messagesReceivedMsg struct {
 // be installed before a late result lands — matching by pointer
 // identity keeps stale results from mutating the wrong view.
 type dlqCompleteMsg struct {
+	spinnerID int
 	locked    *servicebus.ReceivedMessages
 	completed []string
 	err       error
 }
 
 type dlqRequeueMsg struct {
-	locked   *servicebus.ReceivedMessages
-	requeued []string
-	err      error
+	spinnerID int
+	locked    *servicebus.ReceivedMessages
+	requeued  []string
+	err       error
 }
 
 type dlqAbandonMsg struct {
-	locked *servicebus.ReceivedMessages
-	err    error
+	spinnerID int
+	locked    *servicebus.ReceivedMessages
+	err       error
 }
 
 type dlqRequeueAllMsg struct {
-	requeued int
-	err      error
+	source    servicebus.Namespace
+	spinnerID int
+	requeued  int
+	err       error
 }
 
 type entitiesRefreshedMsg struct {
+	topic     string
+	subs      []servicebus.TopicSubscription
 	namespace servicebus.Namespace
 	entities  []servicebus.Entity
 	err       error
 }
 
 type moveAllDoneMsg struct {
+	source     servicebus.Namespace
+	spinnerID  int
 	moved      int
 	deadLetter bool // echoes the cmd input so the handler labels the result correctly
 	err        error
 }
 
 type moveMarkedDoneMsg struct {
-	locked *servicebus.ReceivedMessages
-	moved  []string
-	err    error
+	spinnerID int
+	locked    *servicebus.ReceivedMessages
+	moved     []string
+	err       error
 }
 
 type targetEntitiesLoadedMsg struct {

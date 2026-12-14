@@ -266,7 +266,7 @@ func (m Model) executeMoveAction(moveAction actionID, result targetPickerResult)
 		m.confirmAction = func(m Model) (Model, tea.Cmd) {
 			m.StartLoading(m.focus, fmt.Sprintf("Moving all %s messages to %s/%s...", label, targetNS.Name, target))
 			return m, tea.Batch(m.Spinner.Tick,
-				moveAllCmd(m.Activities, m.service, m.currentNS, m.currentEntity.Name, m.currentSubName, m.deadLetter, m.peekViaSessions(), targetNS, target, count))
+				moveAllCmd(m.LoadingSpinnerID, m.Activities, m.service, m.currentNS, m.currentEntity.Name, m.currentSubName, m.deadLetter, m.peekViaSessions(), targetNS, target, count))
 		}
 		return m, nil
 
@@ -287,7 +287,7 @@ func (m Model) executeMoveAction(moveAction actionID, result targetPickerResult)
 			}
 			m.StartLoading(m.focus, fmt.Sprintf("Moving %d message(s) to %s/%s...", len(targets), targetNS.Name, target))
 			return m, tea.Batch(m.Spinner.Tick,
-				moveMarkedCmd(m.service, targetNS, target, m.lockedMessages, targets))
+				moveMarkedCmd(m.LoadingSpinnerID, m.service, targetNS, target, m.lockedMessages, targets))
 		}
 		return m, nil
 	}

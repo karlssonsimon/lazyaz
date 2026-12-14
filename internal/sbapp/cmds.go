@@ -88,7 +88,7 @@ func receiveCmd(svc *servicebus.Service, ns servicebus.Namespace, entityName, su
 	}
 }
 
-func completeDLQMarkedCmd(locked *servicebus.ReceivedMessages, markedIDs map[string]struct{}) tea.Cmd {
+func completeDLQMarkedCmd(spinnerID int, locked *servicebus.ReceivedMessages, markedIDs map[string]struct{}) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
@@ -100,33 +100,33 @@ func completeDLQMarkedCmd(locked *servicebus.ReceivedMessages, markedIDs map[str
 			}
 		}
 		if len(ids) == 0 {
-			return dlqCompleteMsg{locked: locked}
+			return dlqCompleteMsg{spinnerID: spinnerID, locked: locked}
 		}
 		completed, err := locked.CompleteByIDs(ctx, ids)
-		return dlqCompleteMsg{locked: locked, completed: completed, err: err}
+		return dlqCompleteMsg{spinnerID: spinnerID, locked: locked, completed: completed, err: err}
 	}
 }
 
-func requeueDLQMarkedCmd(svc *servicebus.Service, ns servicebus.Namespace, entityName string, locked *servicebus.ReceivedMessages, markedIDs map[string]struct{}) tea.Cmd {
+func requeueDLQMarkedCmd(spinnerID int, svc *servicebus.Service, ns servicebus.Namespace, entityName string, locked *servicebus.ReceivedMessages, markedIDs map[string]struct{}) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 
 		requeued, err := svc.RequeueLockedByID(ctx, ns, entityName, locked, markedIDs)
-		return dlqRequeueMsg{locked: locked, requeued: requeued, err: err}
+		return dlqRequeueMsg{spinnerID: spinnerID, locked: locked, requeued: requeued, err: err}
 	}
 }
 
-func abandonDLQCmd(locked *servicebus.ReceivedMessages) tea.Cmd {
+func abandonDLQCmd(spinnerID int, locked *servicebus.ReceivedMessages) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		locked.Close(ctx)
-		return dlqAbandonMsg{locked: locked}
+		return dlqAbandonMsg{spinnerID: spinnerID, locked: locked}
 	}
 }
 
-func requeueAllDLQCmd(reg *activity.Registry, svc *servicebus.Service, ns servicebus.Namespace, entityName, subName string, count int) tea.Cmd {
+func requeueAllDLQCmd(spinnerID int, reg *activity.Registry, svc *servicebus.Service, ns servicebus.Namespace, entityName, subName string, count int) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 		defer cancel()
@@ -134,25 +134,13 @@ func requeueAllDLQCmd(reg *activity.Registry, svc *servicebus.Service, ns servic
 		a := activity.StartTransfer(reg, activity.KindServiceBus, "Requeue "+ns.Name+"/"+entityName, nil)
 		total, err := svc.ResendAllFromSource(ctx, ns, entityName, subName, true, false, ns, entityName, count, a.Progress)
 		a.Finish(err)
-		return dlqRequeueAllMsg{requeued: total, err: err}
-	}
-}
-
-func refreshEntitiesCmd(svc *servicebus.Service, ns servicebus.Namespace) tea.Cmd {
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		defer cancel()
-		var entities []servicebus.Entity
-		err := svc.ListEntities(ctx, ns, func(batch []servicebus.Entity) {
-			entities = append(entities, batch...)
-		})
-		return entitiesRefreshedMsg{namespace: ns, entities: entities, err: err}
+		return dlqRequeueAllMsg{source: ns, spinnerID: spinnerID, requeued: total, err: err}
 	}
 }
 
 // moveAllCmd receives all messages (from DLQ or active queue) and
 // sends them to a different target queue/topic, then completes the originals.
-func moveAllCmd(reg *activity.Registry, svc *servicebus.Service, sourceNS servicebus.Namespace, entityName, subName string, deadLetter, sessions bool, targetNS servicebus.Namespace, targetEntity string, count int) tea.Cmd {
+func moveAllCmd(spinnerID int, reg *activity.Registry, svc *servicebus.Service, sourceNS servicebus.Namespace, entityName, subName string, deadLetter, sessions bool, targetNS servicebus.Namespace, targetEntity string, count int) tea.Cmd {
 	return func() tea.Msg {
 		// A session walk accepts, drains and releases one session at a
 		// time, so it gets a far longer budget than a single-receiver
@@ -167,19 +155,19 @@ func moveAllCmd(reg *activity.Registry, svc *servicebus.Service, sourceNS servic
 		a := activity.StartTransfer(reg, activity.KindServiceBus, "Move "+sourceNS.Name+"/"+entityName+" → "+targetNS.Name+"/"+targetEntity, nil)
 		total, err := svc.ResendAllFromSource(ctx, sourceNS, entityName, subName, deadLetter, sessions, targetNS, targetEntity, count, a.Progress)
 		a.Finish(err)
-		return moveAllDoneMsg{moved: total, deadLetter: deadLetter, err: err}
+		return moveAllDoneMsg{source: sourceNS, spinnerID: spinnerID, moved: total, deadLetter: deadLetter, err: err}
 	}
 }
 
 // moveMarkedCmd sends marked locked messages to a different target queue/topic,
 // then completes the originals.
-func moveMarkedCmd(svc *servicebus.Service, targetNS servicebus.Namespace, targetEntity string, locked *servicebus.ReceivedMessages, markedIDs map[string]struct{}) tea.Cmd {
+func moveMarkedCmd(spinnerID int, svc *servicebus.Service, targetNS servicebus.Namespace, targetEntity string, locked *servicebus.ReceivedMessages, markedIDs map[string]struct{}) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 
 		moved, err := svc.RequeueLockedByID(ctx, targetNS, targetEntity, locked, markedIDs)
-		return moveMarkedDoneMsg{locked: locked, moved: moved, err: err}
+		return moveMarkedDoneMsg{spinnerID: spinnerID, locked: locked, moved: moved, err: err}
 	}
 }
 
