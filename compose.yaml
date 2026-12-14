@@ -1,0 +1,16 @@
+# Local services for the integration tests. They are skipped unless the
+# endpoint is set, so start the emulator and point the tests at it:
+#
+#   podman compose up -d
+#   LAZYAZ_AZURITE_ENDPOINT=http://127.0.0.1:10100/devstoreaccount1 go test ./internal/azure/blob/
+#   podman compose down
+#
+# The host port is 10100 so this doesn't collide with an Azurite already
+# listening on its default 10000. Nothing is persisted between runs.
+services:
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.35.0
+    # The emulator is older than the API version the SDK asks for.
+    command: azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
+    ports:
+      - "127.0.0.1:10100:10000"
