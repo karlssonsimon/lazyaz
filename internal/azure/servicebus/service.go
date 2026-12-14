@@ -671,8 +671,9 @@ type settler interface {
 }
 
 type ReceivedMessages struct {
-	mu       sync.Mutex
-	messages []LockedMessage
+	stopRenewal context.CancelFunc
+	mu          sync.Mutex
+	messages    []LockedMessage
 	// receivers are every link holding locks in this set: one for a
 	// plain receive, one per accepted session otherwise. Close releases
 	// them all.
@@ -843,6 +844,10 @@ func (r *ReceivedMessages) Close(ctx context.Context) {
 	defer r.mu.Unlock()
 	if len(r.receivers) == 0 {
 		return
+	}
+	if r.stopRenewal != nil {
+		r.stopRenewal()
+		r.stopRenewal = nil
 	}
 	r.abandonAllLocked(ctx)
 	for _, rc := range r.receivers {
@@ -1047,6 +1052,9 @@ func (s *Service) RequeueLockedByID(ctx context.Context, ns Namespace, queueOrTo
 		}
 		if msg.raw == nil {
 			return nil, fmt.Errorf("requeue locked message %q: raw message is nil", operationID)
+		}
+		if expiry := msg.expiresAt(); !expiry.IsZero() && !expiry.After(time.Now()) {
+			return nil, fmt.Errorf("lock expired for %q, receive again before transferring", msg.ID)
 		}
 		toRequeue = append(toRequeue, msg.raw)
 		selectedIDs = append(selectedIDs, operationID)

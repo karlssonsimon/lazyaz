@@ -81,6 +81,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleTopicSubscriptionsLoaded(msg)
 	case messagesLoadedMsg:
 		return m.handleMessagesLoaded(msg)
+	case renewalStoppedMsg:
+		if msg.locked == m.lockedMessages {
+			m.Notify(appshell.LevelWarn, fmt.Sprintf("Lock renewal stopped (%v). Locks may expire. Abandon and receive again.", msg.err))
+		}
+		return m, nil
 	case messagesReceivedMsg:
 		return m.handleMessagesReceived(msg)
 	case dlqCompleteMsg:

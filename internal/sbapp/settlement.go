@@ -1,9 +1,11 @@
 package sbapp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/karlssonsimon/lazyaz/internal/activity"
 	"github.com/karlssonsimon/lazyaz/internal/appshell"
@@ -17,7 +19,7 @@ func (m Model) handleMessagesReceived(msg messagesReceivedMsg) (Model, tea.Cmd) 
 	// active queue and the DLQ) while the lock receive was in flight.
 	// Release the locks in the background instead of installing them
 	// against whatever scope is now current.
-	if !m.hasPeekTarget || m.deadLetter != msg.deadLetter || msg.namespace.Name != m.currentNS.Name ||
+	if !m.hasPeekTarget || m.deadLetter != msg.deadLetter || msg.namespace != m.currentNS ||
 		msg.entityName != m.currentEntity.Name || msg.subName != m.currentSubName {
 		closeLockedAsync(msg.result)
 		return m, nil
@@ -34,6 +36,9 @@ func (m Model) handleMessagesReceived(msg messagesReceivedMsg) (Model, tea.Cmd) 
 		return m, nil
 	}
 
+	if m.lockedMessages != nil && m.lockedMessages != msg.result {
+		closeLockedAsync(m.lockedMessages)
+	}
 	m.lockedMessages = msg.result
 	m.peekedMessages = msg.result.PeekedMessages()
 	m.migrateMarksToLocks()
@@ -50,7 +55,22 @@ func (m Model) handleMessagesReceived(msg messagesReceivedMsg) (Model, tea.Cmd) 
 		status += fmt.Sprintf(" across %d sessions", distinctSessions(m.peekedMessages))
 	}
 	m.ResolveSpinner(m.LoadingSpinnerID, appshell.LevelSuccess, status)
-	return m, nil
+	if len(m.peekedMessages) == 0 {
+		return m, nil
+	}
+	locked := msg.result
+	return m, func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		err := locked.RenewLocks(ctx)
+		if err == nil || errors.Is(err, context.Canceled) {
+			return nil
+		}
+		if ctx.Err() == context.DeadlineExceeded {
+			err = errors.New("five-minute renewal limit reached")
+		}
+		return renewalStoppedMsg{locked: locked, err: err}
+	}
 }
 
 func (m Model) handleDLQComplete(msg dlqCompleteMsg) (Model, tea.Cmd) {
@@ -220,4 +240,9 @@ func (m Model) handleMoveMarkedDone(msg moveMarkedDoneMsg) (Model, tea.Cmd) {
 		m.ResolveSpinner(msg.spinnerID, appshell.LevelSuccess, fmt.Sprintf("Moved %d message(s)", len(msg.moved)))
 	}
 	return m.applySettled(msg.locked, msg.moved)
+}
+
+type renewalStoppedMsg struct {
+	locked *servicebus.ReceivedMessages
+	err    error
 }

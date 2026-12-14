@@ -94,10 +94,8 @@ Two things to know:
   Bus Explorer, which peeks across locked sessions too.
 - Receive-with-lock walks sessions the same way and locks each accepted
   session whole. Each locked message is settled through the session that
-  holds it, so complete, move and abandon work as on a plain queue. A
-  session lock expires after the entity's lock duration (one minute by
-  default) if you leave the locked view idle, at which point settling
-  fails and you receive again. "Move all" from the queue-type pane also
+  holds it, so complete, move and abandon work as on a plain queue.
+  "Move all" from the queue-type pane also
   walks sessions, draining and releasing one session at a time.
 - The dead-letter queue is not session-aware: it peeks and receives as
   usual.
@@ -167,6 +165,15 @@ the active queue. This receives up to 50 messages in a single 30-second
 call — often fewer, depending on the broker — and holds locks on them. The
 pane title changes to `DLQ Locked (N)` / `Locked (N)` to indicate the mode.
 If nothing locks (count is `0`), only **Abandon all** is useful.
+
+While you hold messages, lazyaz renews message and session locks for up to
+five minutes. A warning appears if renewal fails or reaches that limit.
+The last renewal can keep messages locked beyond the five minutes.
+Choose **Abandon all** to release them promptly.
+
+After a partial operation, confirmed messages disappear and the other marks
+stay in place. If delivery was uncertain, check the destination before
+retrying a move or requeue to avoid sending a duplicate.
 
 Once locked, the action menu offers:
 
