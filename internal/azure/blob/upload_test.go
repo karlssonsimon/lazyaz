@@ -9,10 +9,10 @@ import (
 // Compile-time assertion that ExistingBlobs exists with the expected
 // signature. Real-behavior tests require Azure so are omitted per the
 // codebase convention.
-var _ func(*Service, context.Context, Account, string, []string) (map[string]struct{}, error) = (*Service).ExistingBlobs
+var _ func(*Service, context.Context, Account, string, []string) (map[string]string, error) = (*Service).ExistingBlobs
 
 // Compile-time assertion that UploadBlob exists with the expected signature.
-var _ func(*Service, context.Context, Account, string, string, string, func(int64)) error = (*Service).UploadBlob
+var _ func(*Service, context.Context, Account, string, string, string, string, func(int64)) error = (*Service).UploadBlob
 
 func TestExistingBlobsZeroNames(t *testing.T) {
 	s := &Service{}
@@ -64,4 +64,15 @@ func TestProgressReaderIgnoresNilCallback(t *testing.T) {
 		t.Fatalf("read: %v", err)
 	}
 	// Should not panic.
+}
+
+func TestUploadConditions(t *testing.T) {
+	create := uploadConditions("").ModifiedAccessConditions
+	if create.IfMatch != nil || create.IfNoneMatch == nil || *create.IfNoneMatch != "*" {
+		t.Fatal("create must reject existing blobs")
+	}
+	overwrite := uploadConditions("v1").ModifiedAccessConditions
+	if overwrite.IfNoneMatch != nil || overwrite.IfMatch == nil || *overwrite.IfMatch != "v1" {
+		t.Fatal("overwrite must match the confirmed version")
+	}
 }

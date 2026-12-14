@@ -257,19 +257,22 @@ func TestPromptForUploadDestPrefilllsCurrentPrefix(t *testing.T) {
 // fakeUploader records calls and returns canned results per blobName.
 type fakeUploader struct {
 	uploads  []string // blob names called, in order
-	existing map[string]struct{}
+	existing map[string]string
 	failOn   map[string]error
 	pauseOn  chan struct{} // if non-nil, every UploadBlob blocks on this
 }
 
-func (f *fakeUploader) ExistingBlobs(ctx context.Context, blobNames []string) (map[string]struct{}, error) {
+func (f *fakeUploader) ExistingBlobs(ctx context.Context, blobNames []string) (map[string]string, error) {
 	if f.existing == nil {
-		return map[string]struct{}{}, nil
+		return map[string]string{}, nil
 	}
 	return f.existing, nil
 }
 
-func (f *fakeUploader) UploadBlob(ctx context.Context, blobName, localPath string, progress func(int64)) error {
+func (f *fakeUploader) UploadBlob(ctx context.Context, blobName, localPath, etag string, progress func(int64)) error {
+	if etag != f.existing[blobName] {
+		panic("upload did not use preflight ETag")
+	}
 	f.uploads = append(f.uploads, blobName)
 	if f.pauseOn != nil {
 		<-f.pauseOn
@@ -334,7 +337,7 @@ func TestUploadConflictPolicyOverwriteAllSuppressesSecondPrompt(t *testing.T) {
 		},
 	}
 	up := &fakeUploader{
-		existing: map[string]struct{}{"a": {}, "b": {}},
+		existing: map[string]string{"a": "etag-a", "b": "etag-b"},
 	}
 	msgs := make(chan tea.Msg, 16)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -382,7 +385,7 @@ func TestUploadConflictPolicySkipAllCountsSkips(t *testing.T) {
 			{localPath: "/x/b", blobName: "b", size: 10},
 		},
 	}
-	up := &fakeUploader{existing: map[string]struct{}{"a": {}, "b": {}}}
+	up := &fakeUploader{existing: map[string]string{"a": "etag-a", "b": "etag-b"}}
 	msgs := make(chan tea.Msg, 16)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -413,7 +416,7 @@ func TestUploadConflictCancelAborts(t *testing.T) {
 			{localPath: "/x/b", blobName: "b", size: 10},
 		},
 	}
-	up := &fakeUploader{existing: map[string]struct{}{"a": {}}}
+	up := &fakeUploader{existing: map[string]string{"a": "etag-a"}}
 	msgs := make(chan tea.Msg, 16)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -441,7 +444,7 @@ func TestUploadConflictSkipSinglePromptsAgain(t *testing.T) {
 			{localPath: "/x/b", blobName: "b", size: 10},
 		},
 	}
-	up := &fakeUploader{existing: map[string]struct{}{"a": {}, "b": {}}}
+	up := &fakeUploader{existing: map[string]string{"a": "etag-a", "b": "etag-b"}}
 	msgs := make(chan tea.Msg, 16)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -533,7 +536,7 @@ func TestFinishedUploadReloadsBlobList(t *testing.T) {
 
 	for name, focus := range map[string]int{"blobs focused": blobsPane, "containers focused": containersPane} {
 		t.Run(name, func(t *testing.T) {
-			updated, cmd := newModel(focus).Update(uploadDoneMsg{uploaded: 1})
+			updated, cmd := newModel(focus).Update(uploadEvent{msg: uploadDoneMsg{uploaded: 1}})
 			m := updated.(Model)
 			if cmd == nil || !m.Loading || m.LoadingPane != blobsPane {
 				t.Fatalf("want blob list reload, got cmd=%v loading=%v pane=%d", cmd != nil, m.Loading, m.LoadingPane)
@@ -542,7 +545,7 @@ func TestFinishedUploadReloadsBlobList(t *testing.T) {
 	}
 
 	t.Run("nothing uploaded", func(t *testing.T) {
-		updated, cmd := newModel(blobsPane).Update(uploadDoneMsg{skipped: 1})
+		updated, cmd := newModel(blobsPane).Update(uploadEvent{msg: uploadDoneMsg{skipped: 1}})
 		if m := updated.(Model); cmd != nil || m.LoadingPane == blobsPane {
 			t.Fatalf("want no reload when nothing was uploaded, got cmd=%v pane=%d", cmd != nil, m.LoadingPane)
 		}
@@ -593,5 +596,30 @@ func TestUploadBrowserReopensInLastFolder(t *testing.T) {
 	}
 	if got := open().uploadBrowser.Cwd(); got != wd {
 		t.Fatalf("last folder gone: cwd = %q, want working directory %q", got, wd)
+	}
+}
+
+func TestOldUploadCannotReplaceConflictOrFinishCurrentUpload(t *testing.T) {
+	m := NewModel(nil, testConfig, nil)
+	old := &uploadProgress{}
+	m.uploadProgress = &uploadProgress{}
+	m.uploadConflict = &pendingConflict{blobName: "current"}
+	for _, msg := range []tea.Msg{uploadConflictMsg{blobName: "old"}, uploadDoneMsg{cancelled: true}} {
+		updated, _ := m.Update(uploadEvent{owner: old, msg: msg})
+		m = updated.(Model)
+		if m.uploadProgress.done || m.uploadConflict == nil || m.uploadConflict.blobName != "current" {
+			t.Fatal("old upload changed current state")
+		}
+	}
+}
+
+func TestCancelledUploadDuringPreflight(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	msgs := make(chan tea.Msg, 4)
+	runUpload(ctx, &fakeUploader{}, uploadPlan{}, "", cancel, msgs)
+	done, ok := (<-msgs).(uploadDoneMsg)
+	if !ok || !done.cancelled || len(done.failed) != 0 {
+		t.Fatalf("expected cancellation, got %+v", done)
 	}
 }

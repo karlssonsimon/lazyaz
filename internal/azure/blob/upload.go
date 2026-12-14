@@ -19,41 +19,35 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/service"
 )
 
-// ExistingBlobs returns the subset of blobNames that already exist in
-// the container. Missing blobs are not in the returned set; blobs that
-// fail the existence check for any reason other than "not found" are
-// treated as unknown (omitted from the set, silently). This is a
-// best-effort pre-flight check for the conflict prompt — a transient
-// network error shouldn't block the upload.
-func (s *Service) ExistingBlobs(ctx context.Context, account Account, containerName string, blobNames []string) (map[string]struct{}, error) {
+// ExistingBlobs returns the version of each blob the user is asked
+// to overwrite. Only a confirmed absence permits a create.
+func (s *Service) ExistingBlobs(ctx context.Context, account Account, containerName string, blobNames []string) (map[string]string, error) {
 	if len(blobNames) == 0 {
-		return map[string]struct{}{}, nil
+		return map[string]string{}, nil
 	}
-	existing := make(map[string]struct{}, len(blobNames))
+	existing := make(map[string]string, len(blobNames))
 	err := s.withFallback(ctx, account, fmt.Sprintf("check existing blobs in %s/%s", account.Name, containerName), func(c *service.Client) error {
+		clear(existing)
 		containerClient := c.NewContainerClient(containerName)
 		for _, name := range blobNames {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
 			blobClient := containerClient.NewBlobClient(name)
-			_, err := blobClient.GetProperties(ctx, nil)
+			props, err := blobClient.GetProperties(ctx, nil)
 			if err == nil {
-				existing[name] = struct{}{}
+				if props.ETag == nil || *props.ETag == "" {
+					return fmt.Errorf("missing ETag for %s", name)
+				}
+				existing[name] = string(*props.ETag)
 				continue
 			}
 			var respErr *azcore.ResponseError
 			if errors.As(err, &respErr) && (respErr.ErrorCode == string(bloberror.BlobNotFound) || respErr.StatusCode == http.StatusNotFound) {
 				continue
 			}
-			// Auth errors must propagate so withFallback retries with the
-			// shared-key client — swallowing them here returns an empty
-			// conflict set while the actual upload succeeds via fallback,
-			// silently skipping the overwrite prompt.
-			if isDataPlaneAuthError(err) {
-				return err
-			}
-			// Any other error for a single blob is ignored (soft degrade).
+			return err
+
 		}
 		return nil
 	})
@@ -66,7 +60,7 @@ func (s *Service) ExistingBlobs(ctx context.Context, account Account, containerN
 // progress callback is invoked with cumulative bytes read for this
 // file; callers use this to update UI progress. Uses UploadStream so
 // large files don't load entirely into memory.
-func (s *Service) UploadBlob(ctx context.Context, account Account, containerName, blobName, localPath string, progress func(bytes int64)) error {
+func (s *Service) UploadBlob(ctx context.Context, account Account, containerName, blobName, localPath, etag string, progress func(bytes int64)) error {
 	if strings.TrimSpace(containerName) == "" {
 		return fmt.Errorf("container name is required")
 	}
@@ -94,14 +88,27 @@ func (s *Service) UploadBlob(ctx context.Context, account Account, containerName
 		bbClient := c.NewContainerClient(containerName).NewBlockBlobClient(blobName)
 		reader := &progressReader{r: file, onAdvance: progress}
 		_, err := bbClient.UploadStream(ctx, reader, &blockblob.UploadStreamOptions{
-			BlockSize:   8 * 1024 * 1024,
-			Concurrency: transferConcurrency(),
+			AccessConditions: uploadConditions(etag),
+			BlockSize:        8 * 1024 * 1024,
+			Concurrency:      transferConcurrency(),
 			HTTPHeaders: &blob.HTTPHeaders{
 				BlobContentType: &contentType,
 			},
 		})
 		return err
 	})
+}
+
+func uploadConditions(version string) *blob.AccessConditions {
+	conditions := &blob.ModifiedAccessConditions{}
+	if version == "" {
+		anyVersion := azcore.ETag("*")
+		conditions.IfNoneMatch = &anyVersion
+	} else {
+		expected := azcore.ETag(version)
+		conditions.IfMatch = &expected
+	}
+	return &blob.AccessConditions{ModifiedAccessConditions: conditions}
 }
 
 // transferConcurrency returns the parallelism used for block-blob stream

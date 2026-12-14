@@ -10,6 +10,9 @@ import (
 )
 
 func (m Model) refresh() (Model, tea.Cmd) {
+	if m.focus == previewPane && m.preview.open {
+		return m.refreshPreview()
+	}
 	if !m.HasSubscription {
 		m.SubOverlay.Open()
 		m.StartLoading(-1, "Refreshing subscriptions...")
@@ -32,9 +35,6 @@ func (m Model) refresh() (Model, tea.Cmd) {
 	if m.focus == containersPane || !m.hasContainer {
 		m.StartLoading(containersPane, fmt.Sprintf("Loading containers in %s", m.currentAccount.Name))
 		return m, tea.Batch(m.Spinner.Tick, fetchContainersCmd(m.service, m.cache.containers, m.currentAccount, m.containers))
-	}
-	if m.focus == previewPane && m.preview.open {
-		return m.ensurePreviewWindowAtCursor()
 	}
 	return m.refreshBlobs()
 }

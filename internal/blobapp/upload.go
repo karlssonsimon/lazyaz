@@ -134,8 +134,8 @@ func planUpload(walker uploadWalker, selected []string, destPrefix string) (uplo
 // uploader is the subset of the service the upload worker needs. Lets
 // tests inject a fake without touching the Azure SDK.
 type uploader interface {
-	ExistingBlobs(ctx context.Context, blobNames []string) (map[string]struct{}, error)
-	UploadBlob(ctx context.Context, blobName, localPath string, progress func(int64)) error
+	ExistingBlobs(ctx context.Context, blobNames []string) (map[string]string, error)
+	UploadBlob(ctx context.Context, blobName, localPath, etag string, progress func(int64)) error
 }
 
 // runUpload starts the worker goroutine. Messages are pushed into the
@@ -153,11 +153,18 @@ type uploader interface {
 func runUpload(ctx context.Context, up uploader, plan uploadPlan, destPrefix string, cancel context.CancelFunc, msgs chan<- tea.Msg) {
 	safego.Go(func() {
 		defer close(msgs)
+		if cancel != nil {
+			defer cancel()
+		}
 
 		// A failed pre-flight check must abort the batch: a nil conflict
 		// map reads as "no conflicts", which would silently overwrite
 		// every existing blob without prompting.
 		conflicts, err := up.ExistingBlobs(ctx, plan.blobNames())
+		if ctx.Err() != nil {
+			msgs <- uploadDoneMsg{cancelled: true, destPrefix: destPrefix}
+			return
+		}
 		if err != nil {
 			msgs <- uploadStartedMsg{totalBytes: plan.totalBytes, fileCount: len(plan.files)}
 			msgs <- uploadDoneMsg{
@@ -233,7 +240,7 @@ func runUpload(ctx context.Context, up uploader, plan uploadPlan, destPrefix str
 			}
 
 			var lastCum int64
-			err := up.UploadBlob(ctx, f.blobName, f.localPath, func(cum int64) {
+			err := up.UploadBlob(ctx, f.blobName, f.localPath, conflicts[f.blobName], func(cum int64) {
 				delta := cum - lastCum
 				lastCum = cum
 				select {
@@ -245,6 +252,10 @@ func runUpload(ctx context.Context, up uploader, plan uploadPlan, destPrefix str
 				}
 			})
 			if err != nil {
+				if ctx.Err() != nil {
+					result.cancelled = true
+					break
+				}
 				result.failed = append(result.failed, uploadError{blobName: f.blobName, err: err})
 				continue
 			}
@@ -265,12 +276,12 @@ type serviceUploader struct {
 	containerName string
 }
 
-func (s serviceUploader) ExistingBlobs(ctx context.Context, blobNames []string) (map[string]struct{}, error) {
+func (s serviceUploader) ExistingBlobs(ctx context.Context, blobNames []string) (map[string]string, error) {
 	return s.svc.ExistingBlobs(ctx, s.account, s.containerName, blobNames)
 }
 
-func (s serviceUploader) UploadBlob(ctx context.Context, blobName, localPath string, progress func(int64)) error {
-	return s.svc.UploadBlob(ctx, s.account, s.containerName, blobName, localPath, progress)
+func (s serviceUploader) UploadBlob(ctx context.Context, blobName, localPath, etag string, progress func(int64)) error {
+	return s.svc.UploadBlob(ctx, s.account, s.containerName, blobName, localPath, etag, progress)
 }
 
 // uploadProgress captures the live state of an in-flight upload. Lives
@@ -391,6 +402,10 @@ type uploadDestEnteredMsg struct{ dest string }
 // given destination prefix. Builds the plan, creates the cancellable
 // context, and returns the receive-next cmd.
 func (m Model) startUpload(selected []string, destPrefix string) (Model, tea.Cmd) {
+	if m.uploadCancelFn != nil {
+		m.Notify(appshell.LevelWarn, "An upload is already running")
+		return m, nil
+	}
 	if len(selected) == 0 {
 		m.Notify(appshell.LevelInfo, "No files selected.")
 		return m, nil
@@ -438,7 +453,7 @@ func (m Model) startUpload(selected []string, destPrefix string) (Model, tea.Cmd
 	msgs := make(chan tea.Msg, 16)
 	runUpload(ctx, up, plan, destPrefix, cancelFn, msgs)
 	return m, tea.Batch(
-		newUploadCmd(msgs),
+		newUploadCmd(msgs, m.uploadProgress),
 		requestActivityAutoOpen(activityID),
 	)
 }
@@ -557,32 +572,20 @@ func (m Model) RenderUploadConflictPrompt(base string, width, height int) string
 	return ui.RenderUploadConflictPrompt(m.uploadConflict.blobName, m.Styles, width, height, base)
 }
 
-// newUploadCmd returns a tea.Cmd that blocks on the next message in the
-// msgs channel and returns it, carrying a `next` that chains the loop.
-// Matches the pattern in cache.Broker.recv.
-func newUploadCmd(msgs <-chan tea.Msg) tea.Cmd {
-	var loop func() tea.Msg
-	loop = func() tea.Msg {
-		m, ok := <-msgs
+type uploadEvent struct {
+	owner *uploadProgress
+	msg   tea.Msg
+	next  tea.Cmd
+}
+
+func newUploadCmd(msgs <-chan tea.Msg, owner *uploadProgress) tea.Cmd {
+	return func() tea.Msg {
+		msg, ok := <-msgs
 		if !ok {
 			return nil
 		}
-		switch v := m.(type) {
-		case uploadStartedMsg:
-			v.next = loop
-			return v
-		case uploadProgressMsg:
-			v.next = loop
-			return v
-		case uploadConflictMsg:
-			v.next = loop
-			return v
-		case uploadDoneMsg:
-			return v
-		}
-		return m
+		return uploadEvent{owner: owner, msg: msg, next: newUploadCmd(msgs, owner)}
 	}
-	return loop
 }
 
 // uploadActivity adapts a live *uploadProgress as an activity.Activity
@@ -664,4 +667,29 @@ func formatUploadDest(destPrefix string) string {
 		return "(root)"
 	}
 	return destPrefix
+}
+
+func (m *Model) applyUploadProgress(event tea.Msg) {
+	switch msg := event.(type) {
+	case uploadStartedMsg:
+		if m.uploadProgress != nil {
+			m.uploadProgress.total = msg.fileCount
+			m.uploadProgress.totalBytes = msg.totalBytes
+		}
+
+	case uploadProgressMsg:
+		if m.uploadProgress != nil {
+			m.uploadProgress.uploadedBytes += msg.bytesDelta
+			m.uploadProgress.currentFile = msg.currentFile
+			m.updateUploadThroughput()
+		}
+
+	case uploadConflictMsg:
+		m.uploadConflict = &pendingConflict{blobName: msg.blobName, reply: msg.reply}
+		if m.uploadProgress != nil {
+			m.uploadProgress.waitingInput = true
+			m.uploadProgress.waitingInputSince = time.Now()
+		}
+
+	}
 }

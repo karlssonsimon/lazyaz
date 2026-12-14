@@ -1025,3 +1025,14 @@ func TestPreviewGutterAndViewportFillThePane(t *testing.T) {
 		t.Errorf("gutter and viewport are %d wide together, the pane is %d", got, paneWidth)
 	}
 }
+
+func TestRefreshPreviewRereadsPropertiesAndClampsCursor(t *testing.T) {
+	d := openTestPreview(t, "data.txt", numberedLines(200, 20, 20))
+	d.press("G")
+	*d.blob = *newFakeBlob([]byte("new"))
+	d.press("r")
+	p := d.m.preview
+	if string(p.windowData) != "new" || p.blobSize != 3 || p.cursor >= 3 || d.windows != 2 {
+		t.Fatalf("refreshed %q size=%d cursor=%d loads=%d", p.windowData, p.blobSize, p.cursor, d.windows)
+	}
+}

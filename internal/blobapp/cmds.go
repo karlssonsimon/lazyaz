@@ -177,7 +177,6 @@ func downloadBlobsCmd(reg *activity.Registry, spinnerID int, svc *blob.Service, 
 type uploadStartedMsg struct {
 	totalBytes int64
 	fileCount  int
-	next       tea.Cmd // receive-next cmd
 }
 
 // uploadProgressMsg fires periodically during upload, per block
@@ -185,7 +184,6 @@ type uploadStartedMsg struct {
 type uploadProgressMsg struct {
 	currentFile string
 	bytesDelta  int64
-	next        tea.Cmd
 }
 
 // uploadConflictMsg fires when an existing blob is hit and a decision
@@ -193,7 +191,6 @@ type uploadProgressMsg struct {
 type uploadConflictMsg struct {
 	blobName string
 	reply    chan<- conflictAnswer
-	next     tea.Cmd
 }
 
 // uploadDoneMsg is the final message of a batch.

@@ -124,6 +124,23 @@ func (m Model) openPreview(b blob.BlobEntry) (Model, tea.Cmd) {
 
 // openPreviewFrom opens the preview on a blob read through source.
 func (m Model) openPreviewFrom(b blob.BlobEntry, source previewSource) (Model, tea.Cmd) {
+	return m.loadPreviewAt(b, source, 0)
+}
+
+func (m Model) refreshPreview() (Model, tea.Cmd) {
+	if m.preview.source == nil {
+		return m, nil
+	}
+	cursor := m.preview.cursor
+	if m.preview.rawStash != nil {
+		cursor = m.preview.rawStash.cursor
+	}
+	// Discard the old size, content type and line anchors. Even the
+	// bytes before the cursor may have changed.
+	return m.loadPreviewAt(blob.BlobEntry{Name: m.preview.blobName}, m.preview.source, cursor)
+}
+
+func (m Model) loadPreviewAt(b blob.BlobEntry, source previewSource, cursor int64) (Model, tea.Cmd) {
 	m.preview.open = true
 	m.preview.source = source
 	m.preview.openSeq++
@@ -132,7 +149,7 @@ func (m Model) openPreviewFrom(b blob.BlobEntry, source previewSource) (Model, t
 	m.preview.contentType = b.ContentType
 	m.preview.binary = false
 	m.preview.decoded = false
-	m.preview.cursor = 0
+	m.preview.cursor = cursor
 	m.preview.vcur = vim.Cursor{}
 	m.preview.span = vim.Span{}
 	m.preview.vimMode = false
@@ -197,6 +214,9 @@ func (m Model) routePreviewKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 		return m, nil
 	}
 
+	if m.Keymap.RefreshScope.Matches(key) {
+		return m.refreshPreview()
+	}
 	if !m.preview.vimMode {
 		return m.handlePreviewBrowseKey(key)
 	}

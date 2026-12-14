@@ -50,6 +50,7 @@ func (m Model) selectSubscription(sub azure.Subscription) (Model, tea.Cmd) {
 		m.uploadActivityUnreg = nil
 	}
 	m.uploadProgress = nil
+	m.uploadConflict = nil
 
 	m.hasAccount = false
 	m.hasContainer = false

@@ -141,31 +141,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.uploadDest = strings.TrimPrefix(msg.dest, "/")
 		return m.openUploadBrowser()
 
-	case uploadStartedMsg:
-		if m.uploadProgress != nil {
-			m.uploadProgress.total = msg.fileCount
-			m.uploadProgress.totalBytes = msg.totalBytes
+	case uploadEvent:
+		// Drain cancelled streams without touching the next upload.
+		if msg.owner != m.uploadProgress {
+			return m, msg.next
 		}
-		return m, msg.next
-
-	case uploadProgressMsg:
-		if m.uploadProgress != nil {
-			m.uploadProgress.uploadedBytes += msg.bytesDelta
-			m.uploadProgress.currentFile = msg.currentFile
-			m.updateUploadThroughput()
+		if done, ok := msg.msg.(uploadDoneMsg); ok {
+			return m.finishUpload(done)
 		}
+		m.applyUploadProgress(msg.msg)
 		return m, msg.next
-
-	case uploadConflictMsg:
-		m.uploadConflict = &pendingConflict{blobName: msg.blobName, reply: msg.reply}
-		if m.uploadProgress != nil {
-			m.uploadProgress.waitingInput = true
-			m.uploadProgress.waitingInputSince = time.Now()
-		}
-		return m, msg.next
-
-	case uploadDoneMsg:
-		return m.finishUpload(msg)
 
 	case crudDoneMsg:
 		m.Notify(msg.level, msg.message)
