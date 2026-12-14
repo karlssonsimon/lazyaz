@@ -23,7 +23,8 @@
 package fuzzy
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -175,9 +176,30 @@ func parseTerm(tok string, exact bool) (term, bool) {
 	return t, true
 }
 
+// Exact and single-rune hits have contiguous highlights. Allocate them
+// in blocks for list searches, keeping each result independently mutable.
+type matchScratch struct {
+	input     []byte
+	positions []int
+	blockSize int
+}
+
+func (s *matchScratch) contiguous(start, end int) []int {
+	n := end - start
+	if len(s.positions) < n {
+		s.positions = make([]int, max(n, s.blockSize))
+	}
+	pos := s.positions[:n:n]
+	s.positions = s.positions[n:]
+	for i := range pos {
+		pos[i] = start + i
+	}
+	return pos
+}
+
 // matchTerm runs one term's matcher. Returns the matched rune
 // positions only when requested.
-func matchTerm(t term, input *util.Chars, withPos bool, slab *util.Slab) (score int, pos []int, found bool) {
+func (s *matchScratch) matchTerm(t term, input *util.Chars, withPos bool, slab *util.Slab) (score int, pos []int, found bool) {
 	var r algo.Result
 	var p *[]int
 	switch t.kind {
@@ -190,7 +212,7 @@ func matchTerm(t term, input *util.Chars, withPos bool, slab *util.Slab) (score 
 	case termEqual:
 		r, p = algo.EqualMatch(false, true, true, input, t.text, withPos, slab)
 	default:
-		r, p = algo.FuzzyMatchV2(false, true, true, input, t.text, withPos, slab)
+		r, p = algo.FuzzyMatchV2(false, true, true, input, t.text, withPos && len(t.text) > 1, slab)
 	}
 	if r.Start < 0 {
 		return 0, nil, false
@@ -201,24 +223,19 @@ func matchTerm(t term, input *util.Chars, withPos bool, slab *util.Slab) (score 
 	if p != nil {
 		return r.Score, *p, true
 	}
-	// Non-fuzzy matchers report a contiguous range instead of positions.
-	rangePos := make([]int, 0, r.End-r.Start)
-	for i := r.Start; i < r.End; i++ {
-		rangePos = append(rangePos, i)
-	}
-	return r.Score, rangePos, true
+	return r.Score, s.contiguous(r.Start, r.End), true
 }
 
 // match evaluates the whole pattern against candidate: every OR set
 // must have at least one passing alternative.
-func (p Pattern) match(candidate string, withPos bool, slab *util.Slab, scratch *[]byte) Result {
+func (p Pattern) match(candidate string, withPos bool, slab *util.Slab, scratch *matchScratch) Result {
 	if p.Empty() {
 		return Result{Matched: true}
 	}
 	// fzf only borrows these bytes for this match. Reuse them across
 	// candidates without retaining a large buffer between searches.
-	*scratch = append((*scratch)[:0], strings.ToLower(candidate)...)
-	input := util.ToChars(*scratch)
+	scratch.input = append(scratch.input[:0], strings.ToLower(candidate)...)
+	input := util.ToChars(scratch.input)
 	total := 0
 	var allPos []int
 	for _, set := range p.sets {
@@ -226,7 +243,7 @@ func (p Pattern) match(candidate string, withPos bool, slab *util.Slab, scratch 
 		bestScore := 0
 		var bestPos []int
 		for _, t := range set {
-			score, pos, found := matchTerm(t, &input, withPos && !t.inv, slab)
+			score, pos, found := scratch.matchTerm(t, &input, withPos && !t.inv, slab)
 			if t.inv {
 				// A passing negation constrains but doesn't score or
 				// highlight anything.
@@ -252,7 +269,7 @@ func (p Pattern) match(candidate string, withPos bool, slab *util.Slab, scratch 
 		}
 	}
 	if withPos {
-		sort.Ints(allPos)
+		slices.Sort(allPos)
 	}
 	return Result{Matched: true, Score: total, Pos: allPos}
 }
@@ -271,7 +288,7 @@ func matchMode(pattern, candidate string, exact bool) Result {
 	}
 	slab := slabPool.Get().(*util.Slab)
 	defer slabPool.Put(slab)
-	var scratch []byte
+	var scratch matchScratch
 	return parsePattern(pattern, exact).match(candidate, true, slab, &scratch)
 }
 
@@ -299,7 +316,7 @@ func filterMode[T any](pattern string, items []T, getter func(T) string, exact b
 	p := parsePattern(pattern, exact)
 	slab := slabPool.Get().(*util.Slab)
 	defer slabPool.Put(slab)
-	var scratch []byte
+	var scratch matchScratch
 
 	type scored struct {
 		index int
@@ -312,8 +329,8 @@ func filterMode[T any](pattern string, items []T, getter func(T) string, exact b
 		}
 	}
 
-	sort.SliceStable(matches, func(i, j int) bool {
-		return matches[i].score > matches[j].score
+	slices.SortStableFunc(matches, func(a, b scored) int {
+		return cmp.Compare(b.score, a.score)
 	})
 
 	idx := make([]int, len(matches))
@@ -341,16 +358,21 @@ func Ranks(pattern string, targets []string) []RankedMatch {
 	p := ParsePattern(pattern)
 	slab := slabPool.Get().(*util.Slab)
 	defer slabPool.Put(slab)
-	var scratch []byte
-
+	scratch := matchScratch{blockSize: min(len(targets), 1024)}
 	var matches []RankedMatch
 	for i, target := range targets {
+		// Estimate dense result sizes from the first page. Sparse and
+		// empty searches need no up-front allocation for the whole list.
+		if i == 1024 && len(matches) > 0 {
+			expected := int(int64(len(matches)) * int64(len(targets)) / int64(i))
+			matches = slices.Grow(matches, expected-len(matches))
+		}
 		if r := p.match(target, true, slab, &scratch); r.Matched {
 			matches = append(matches, RankedMatch{Index: i, Score: r.Score, Pos: r.Pos})
 		}
 	}
-	sort.SliceStable(matches, func(i, j int) bool {
-		return matches[i].Score > matches[j].Score
+	slices.SortStableFunc(matches, func(a, b RankedMatch) int {
+		return cmp.Compare(b.Score, a.Score)
 	})
 	return matches
 }

@@ -36,3 +36,11 @@ func BenchmarkRanks200kFuzzyHits(b *testing.B) {
 		Ranks("logap07", names)
 	}
 }
+
+func BenchmarkRanks200kSingleRune(b *testing.B) {
+	names := benchNames()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		Ranks("a", names)
+	}
+}

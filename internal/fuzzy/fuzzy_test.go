@@ -168,3 +168,28 @@ func TestFilterExact(t *testing.T) {
 		t.Fatalf("FilterExact = %v, want [1]", got)
 	}
 }
+
+func TestDenseRanksPreserveOrderAndIndependentHighlights(t *testing.T) {
+	targets := make([]string, 4097)
+	for i := range targets {
+		targets[i] = "界/log.json"
+	}
+	for query, want := range map[string][]int{
+		"j":        {6},
+		"'log":     {2, 3, 4},
+		"^界 json$": {0, 6, 7, 8, 9},
+	} {
+		ranks := Ranks(query, targets)
+		if len(ranks) != len(targets) {
+			t.Fatalf("%q: got %d matches", query, len(ranks))
+		}
+		for i, r := range ranks {
+			if r.Index != i || !reflect.DeepEqual(r.Pos, want) {
+				t.Fatalf("%q row %d: %+v", query, i, r)
+			}
+			// Explorer delegates shift highlights past their icon prefix.
+			r.Pos[0] += 2
+			ranks[i].Pos = append(r.Pos, 99)
+		}
+	}
+}
