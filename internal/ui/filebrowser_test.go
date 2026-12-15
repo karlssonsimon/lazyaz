@@ -119,8 +119,8 @@ func TestFileBrowserCursorJAndK(t *testing.T) {
 func TestFileBrowserEnterDirectoryWithL(t *testing.T) {
 	reader := &mapDirReader{
 		entries: map[string][]os.DirEntry{
-			"/home":                        {fakeDirEntry{name: "docs", isDir: true}},
-			filepath.Join("/home", "docs"): {fakeDirEntry{name: "readme.txt", isDir: false}},
+			"/home":      {fakeDirEntry{name: "docs", isDir: true}},
+			"/home/docs": {fakeDirEntry{name: "readme.txt", isDir: false}},
 		},
 	}
 	var s FileBrowserState
@@ -234,7 +234,7 @@ func TestFileBrowserEnterSubmitsWhenDirIsMarked(t *testing.T) {
 				fakeDirEntry{name: "mydir", isDir: true},
 				fakeDirEntry{name: "myfile.txt", isDir: false},
 			},
-			filepath.Join("/start", "mydir"): {fakeDirEntry{name: "inner.txt", isDir: false}},
+			"/start/mydir": {fakeDirEntry{name: "inner.txt", isDir: false}},
 		},
 	}
 	var s FileBrowserState
@@ -256,8 +256,8 @@ func TestFileBrowserEnterOnDirWithoutMarksStillNavigates(t *testing.T) {
 	// Convenience preserved: with no marks, Enter on a directory navigates in.
 	reader := &mapDirReader{
 		entries: map[string][]os.DirEntry{
-			"/start":                       {fakeDirEntry{name: "sub", isDir: true}},
-			filepath.Join("/start", "sub"): {fakeDirEntry{name: "inner.txt", isDir: false}},
+			"/start":     {fakeDirEntry{name: "sub", isDir: true}},
+			"/start/sub": {fakeDirEntry{name: "inner.txt", isDir: false}},
 		},
 	}
 	var s FileBrowserState
@@ -409,7 +409,7 @@ func TestFileBrowserFilterSurvivesAcrossEnterExitButClearsOnDirChange(t *testing
 				fakeDirEntry{name: "sub", isDir: true},
 				fakeDirEntry{name: "other", isDir: false},
 			},
-			filepath.Join("/root", "sub"): {fakeDirEntry{name: "inner", isDir: false}},
+			"/root/sub": {fakeDirEntry{name: "inner", isDir: false}},
 		},
 	}
 	var s FileBrowserState
@@ -768,11 +768,10 @@ func TestFileBrowserPasteWhileFilteringTypesIntoFilter(t *testing.T) {
 // A filter that is cleared by leaving the directory must not leave its caret
 // behind: the next filter starts empty, so its caret starts at 0.
 func TestFileBrowserFilterEditsCleanlyAfterDirChangeClearedIt(t *testing.T) {
-	sub := filepath.Join("/root", "sub")
 	reader := &mapDirReader{
 		entries: map[string][]os.DirEntry{
-			"/root": {fakeDirEntry{name: "sub", isDir: true}},
-			sub:     {fakeDirEntry{name: "inner", isDir: false}},
+			"/root":     {fakeDirEntry{name: "sub", isDir: true}},
+			"/root/sub": {fakeDirEntry{name: "inner", isDir: false}},
 		},
 	}
 	leave := map[string]func(s *FileBrowserState){
