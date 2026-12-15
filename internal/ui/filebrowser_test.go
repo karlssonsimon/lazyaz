@@ -3,6 +3,7 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -37,19 +38,20 @@ func (f fakeFileInfo) ModTime() time.Time { return time.Time{} }
 func (f fakeFileInfo) Sys() any           { return nil }
 
 // mapDirReader is a test DirReader that returns predefined entries per path.
+// Its keys use forward slashes on every system.
 type mapDirReader struct {
 	entries map[string][]os.DirEntry
 }
 
 func (r *mapDirReader) ReadDir(path string) ([]os.DirEntry, error) {
-	if ents, ok := r.entries[path]; ok {
+	if ents, ok := r.entries[filepath.ToSlash(path)]; ok {
 		return ents, nil
 	}
 	return nil, os.ErrNotExist
 }
 
 func (r *mapDirReader) Stat(path string) (os.FileInfo, error) {
-	if _, ok := r.entries[path]; ok {
+	if _, ok := r.entries[filepath.ToSlash(path)]; ok {
 		return fakeFileInfo{fakeDirEntry{name: path, isDir: true}}, nil
 	}
 	return fakeFileInfo{fakeDirEntry{name: path, isDir: false}}, nil
@@ -143,8 +145,8 @@ func TestFileBrowserGoUpWithH(t *testing.T) {
 	var s FileBrowserState
 	s.Open("/home", reader, keymap.Default())
 	s.HandleKey("h")
-	if s.Cwd() != "/" {
-		t.Fatalf("after h: want cwd /, got %q", s.Cwd())
+	if want := filepath.FromSlash("/"); s.Cwd() != want {
+		t.Fatalf("after h: want cwd %q, got %q", want, s.Cwd())
 	}
 }
 
@@ -674,7 +676,12 @@ func focusedName(s *FileBrowserState) string {
 func TestFileBrowserPasteNavigatesToPath(t *testing.T) {
 	root, _ := pasteTree(t)
 	docs := filepath.Join(root, "docs")
+	// The home directory comes from USERPROFILE on Windows, HOME elsewhere.
 	t.Setenv("HOME", root)
+	t.Setenv("USERPROFILE", root)
+
+	// A URL path starts with a slash, also in front of a drive letter.
+	docsURL := "file:///" + strings.TrimPrefix(filepath.ToSlash(docs), "/")
 
 	cases := []struct {
 		name, paste, wantCwd, wantFocus string
@@ -685,13 +692,16 @@ func TestFileBrowserPasteNavigatesToPath(t *testing.T) {
 		{"single quoted", "'" + filepath.Join(docs, "my file.txt") + "'", docs, "my file.txt"},
 		{"double quoted", `"` + docs + `"`, docs, "sub"},
 		{"escaped space", filepath.Join(docs, `my\ file.txt`), docs, "my file.txt"},
-		{"file url", "file://" + filepath.ToSlash(docs) + "/my%20file.txt", docs, "my file.txt"},
+		{"file url", docsURL + "/my%20file.txt", docs, "my file.txt"},
 		{"tilde", "~/docs", docs, "sub"},
 		{"relative", "docs/sub", filepath.Join(docs, "sub"), ""},
 		{"first of several lines", docs + "\n" + root + "\n", docs, "sub"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "escaped space" && runtime.GOOS == "windows" {
+				t.Skip("backslash separates directories on Windows")
+			}
 			s := &FileBrowserState{}
 			s.Open(root, OSDirReader{}, keymap.Default())
 			s.Paste(tc.paste)

@@ -14,13 +14,16 @@ import (
 	"github.com/karlssonsimon/lazyaz/internal/ui"
 )
 
-// fakeWalker is a synthetic fs for upload plan tests.
+// fakeWalker is a synthetic fs for upload plan tests. Its keys use forward
+// slashes on every system; the paths it reports are native, as the real
+// walker's are.
 type fakeWalker struct {
 	files map[string]int64    // absolute path -> size; presence = is file
 	dirs  map[string][]string // absolute dir path -> child basenames (files + subdirs)
 }
 
 func (w *fakeWalker) Stat(path string) (bool, int64, error) {
+	path = filepath.ToSlash(path)
 	if size, ok := w.files[path]; ok {
 		return false, size, nil
 	}
@@ -35,10 +38,11 @@ func (w *fakeWalker) Walk(root string, fn func(string, bool, int64, error) error
 }
 
 func (w *fakeWalker) walk(p string, fn func(string, bool, int64, error) error) error {
-	if size, ok := w.files[p]; ok {
+	key := filepath.ToSlash(p)
+	if size, ok := w.files[key]; ok {
 		return fn(p, false, size, nil)
 	}
-	children, ok := w.dirs[p]
+	children, ok := w.dirs[key]
 	if !ok {
 		return fn(p, false, 0, nil)
 	}

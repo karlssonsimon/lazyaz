@@ -3,6 +3,7 @@ package acapp
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -57,9 +58,12 @@ func TestEditorTextAndFile(t *testing.T) {
 	if err != nil || !strings.Contains(string(data), "\"retries\": 3") {
 		t.Fatalf("temp file content: %q err=%v", data, err)
 	}
-	info, _ := os.Stat(req.Path)
-	if info.Mode().Perm()&0o077 != 0 {
-		t.Fatalf("temp file is readable by others: %v", info.Mode())
+	// Windows controls access with ACLs, which the mode bits don't show.
+	if runtime.GOOS != "windows" {
+		info, _ := os.Stat(req.Path)
+		if info.Mode().Perm()&0o077 != 0 {
+			t.Fatalf("temp file is readable by others: %v", info.Mode())
+		}
 	}
 }
 

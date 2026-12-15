@@ -406,7 +406,13 @@ func pastedPathCandidates(text, cwd string) []string {
 	}
 	if strings.HasPrefix(p, "file://") {
 		if u, err := url.Parse(p); err == nil && u.Path != "" {
-			return []string{filepath.Clean(filepath.FromSlash(u.Path))}
+			path := filepath.FromSlash(u.Path)
+			// A Windows file URL has a slash before the drive letter that
+			// is not part of the path: file:///C:/dir is C:\dir.
+			if filepath.VolumeName(path[1:]) != "" {
+				path = path[1:]
+			}
+			return []string{filepath.Clean(path)}
 		}
 	}
 	resolve := func(p string) string {

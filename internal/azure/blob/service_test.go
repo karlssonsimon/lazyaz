@@ -3,6 +3,7 @@ package blob
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -189,8 +190,8 @@ func TestDestinationPathForBlob(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if got != tc.want {
-				t.Fatalf("expected %q, got %q", tc.want, got)
+			if want := filepath.FromSlash(tc.want); got != want {
+				t.Fatalf("expected %q, got %q", want, got)
 			}
 		})
 	}
