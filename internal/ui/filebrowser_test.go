@@ -3,10 +3,13 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/karlssonsimon/lazyaz/internal/keymap"
 )
 
@@ -787,5 +790,193 @@ func TestFileBrowserFilterEditsCleanlyAfterDirChangeClearedIt(t *testing.T) {
 				t.Fatalf("want query %q after typing 'in' and backspace, got %q", "i", s.FilterQuery())
 			}
 		})
+	}
+}
+
+func baseNames(paths []string) []string {
+	out := make([]string, len(paths))
+	for i, p := range paths {
+		out[i] = filepath.Base(p)
+	}
+	return out
+}
+
+func TestFileBrowserEnterSubmitsOpenVisualRange(t *testing.T) {
+	reader := &mapDirReader{
+		entries: map[string][]os.DirEntry{
+			"/x": {
+				fakeDirEntry{name: "a"},
+				fakeDirEntry{name: "b"},
+				fakeDirEntry{name: "c"},
+				fakeDirEntry{name: "d"},
+			},
+		},
+	}
+	var s FileBrowserState
+	s.Open("/x", reader, keymap.Default())
+	s.HandleKey("v")
+	s.HandleKey("j")
+	s.HandleKey("j")
+	res := s.HandleKey("enter")
+	if res.Action != FBActionConfirm {
+		t.Fatalf("want Confirm, got %v", res.Action)
+	}
+	if got := baseNames(res.Selected); !slices.Equal(got, []string{"a", "b", "c"}) {
+		t.Fatalf("want [a b c], got %v", got)
+	}
+}
+
+func TestFileBrowserEnterSubmitsMarksAndOpenVisualRange(t *testing.T) {
+	reader := &mapDirReader{
+		entries: map[string][]os.DirEntry{
+			"/x": {
+				fakeDirEntry{name: "a"},
+				fakeDirEntry{name: "b"},
+				fakeDirEntry{name: "c"},
+				fakeDirEntry{name: "d"},
+			},
+		},
+	}
+	var s FileBrowserState
+	s.Open("/x", reader, keymap.Default())
+	s.HandleKey(" ") // mark a
+	s.HandleKey("j")
+	s.HandleKey("j")
+	s.HandleKey("v") // range starts at c
+	s.HandleKey("j")
+	res := s.HandleKey("enter")
+	if got := baseNames(res.Selected); !slices.Equal(got, []string{"a", "c", "d"}) {
+		t.Fatalf("want [a c d], got %v", got)
+	}
+}
+
+func TestFileBrowserChangingDirectoryEndsVisualRange(t *testing.T) {
+	reader := &mapDirReader{
+		entries: map[string][]os.DirEntry{
+			"/x": {
+				fakeDirEntry{name: "sub", isDir: true},
+				fakeDirEntry{name: "a"},
+			},
+			"/x/sub": {
+				fakeDirEntry{name: "p"},
+				fakeDirEntry{name: "q"},
+			},
+		},
+	}
+	var s FileBrowserState
+	s.Open("/x", reader, keymap.Default())
+	s.HandleKey("v")
+	s.HandleKey("l") // into sub
+	s.HandleKey("j")
+	res := s.HandleKey("enter")
+	if got := baseNames(res.Selected); !slices.Equal(got, []string{"q"}) {
+		t.Fatalf("want [q], got %v", got)
+	}
+}
+
+func TestFileBrowserRendersMarksAsBarsAndCountsThem(t *testing.T) {
+	reader := &mapDirReader{
+		entries: map[string][]os.DirEntry{
+			"/x": {
+				fakeDirEntry{name: "a"},
+				fakeDirEntry{name: "b"},
+				fakeDirEntry{name: "c"},
+				fakeDirEntry{name: "d"},
+			},
+		},
+	}
+	var s FileBrowserState
+	s.Open("/x", reader, keymap.Default())
+	s.HandleKey(" ") // mark a
+	s.HandleKey("j")
+	s.HandleKey("j")
+	s.HandleKey("v") // range over c and d
+	s.HandleKey("j")
+
+	out := ansi.Strip(RenderFileBrowser(s, Styles{}, 120, 40, ""))
+	if !strings.Contains(out, "SELECT FILES (1 MARKED)") {
+		t.Fatalf("title does not count the marks:\n%s", out)
+	}
+	for _, name := range []string{"a", "c", "d"} {
+		if !strings.Contains(out, "▌ "+name) {
+			t.Fatalf("%s has no bar:\n%s", name, out)
+		}
+	}
+	if strings.Contains(out, "▌ b") {
+		t.Fatalf("b is neither marked nor in the range but has a bar:\n%s", out)
+	}
+}
+
+func TestFileBrowserFilteringKeepsTheVisualRangeThatWasOnScreen(t *testing.T) {
+	reader := &mapDirReader{
+		entries: map[string][]os.DirEntry{
+			"/x": {
+				fakeDirEntry{name: "apple"},
+				fakeDirEntry{name: "berry"},
+				fakeDirEntry{name: "cherry"},
+				fakeDirEntry{name: "date"},
+			},
+		},
+	}
+
+	// Opening the filter with a range open marks that range.
+	var s FileBrowserState
+	s.Open("/x", reader, keymap.Default())
+	s.HandleKey("j")
+	s.HandleKey("v")
+	s.HandleKey("j") // range over berry and cherry
+	s.HandleKey("/")
+	s.HandleKey("d") // only date is listed now
+	s.HandleKey("enter")
+	res := s.HandleKey("enter")
+	if got := baseNames(res.Selected); !slices.Equal(got, []string{"berry", "cherry"}) {
+		t.Fatalf("want [berry cherry], got %v", got)
+	}
+
+	// So does clearing a filter the range was made under.
+	s.Open("/x", reader, keymap.Default())
+	s.HandleKey("/")
+	s.HandleKey("r")
+	s.HandleKey("r") // berry and cherry are listed
+	s.HandleKey("enter")
+	s.HandleKey("v")
+	s.HandleKey("j")
+	s.HandleKey("esc") // back to the full listing
+	res = s.HandleKey("enter")
+	if got := baseNames(res.Selected); !slices.Equal(got, []string{"berry", "cherry"}) {
+		t.Fatalf("want [berry cherry], got %v", got)
+	}
+}
+
+func TestFileBrowserFooterListsTheKeysThatWork(t *testing.T) {
+	reader := &mapDirReader{
+		entries: map[string][]os.DirEntry{"/x": {fakeDirEntry{name: "a"}}},
+	}
+	var s FileBrowserState
+	s.Open("/x", reader, keymap.Default())
+	render := func(width int) string {
+		return ansi.Strip(RenderFileBrowser(s, Styles{}, width, 40, ""))
+	}
+
+	// One row, even in an 80-column terminal.
+	want := "h/l dir  space mark  v range  / filter  enter select  esc close"
+	if out := render(80); !strings.Contains(out, want) {
+		t.Fatalf("footer is not %q on one row:\n%s", want, out)
+	}
+	if out := render(120); !strings.Contains(out, "/x") {
+		t.Fatalf("header does not show the directory as written:\n%s", out)
+	}
+
+	s.HandleKey("/")
+	out := render(120)
+	if !strings.Contains(out, "enter apply  esc clear") || strings.Contains(out, "mark") {
+		t.Fatalf("footer while typing a filter should list only its own keys:\n%s", out)
+	}
+}
+
+func TestTruncateMiddleKeepsCharactersWhole(t *testing.T) {
+	got := truncateMiddle("/hem/åäö/överföringar/räkningar", 12)
+	if !utf8.ValidString(got) || len([]rune(got)) != 12 {
+		t.Fatalf("got %q", got)
 	}
 }

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	icolor "image/color"
 	"strings"
 
 	"charm.land/bubbles/v2/cursor"
@@ -24,6 +25,10 @@ type OverlayItem struct {
 	IsActive bool   // shows a marker (e.g. * for current theme)
 	IsHeader bool   // renders Label as a section title; never selectable
 	IsNote   bool   // renders Label as a muted status line; never selectable
+
+	// Bar, when set, paints a bar of this colour in the marker slot: the
+	// same mark the list panes put on marked and visual-range rows.
+	Bar icolor.Color
 }
 
 // OverlayBindings tells the overlay renderer which keymap bindings the
@@ -68,6 +73,10 @@ type OverlayListConfig struct {
 	// ones, for keys a particular overlay answers to beyond move, apply,
 	// cancel and erase.
 	ExtraActions []StatusAction
+	// FooterActions, when set, is the whole footer hint row: it replaces
+	// the standard hints and ExtraActions. For overlays whose keys differ
+	// from a plain list's, or change with the overlay's state.
+	FooterActions []StatusAction
 }
 
 // RenderOverlayList renders an overlay using the floating-screen pattern:
@@ -198,7 +207,10 @@ func renderOverlayFooter(cfg OverlayListConfig, styles Styles, innerW int) strin
 		mode = "MENU"
 	}
 
-	actions := append(defaultOverlayActions(cfg.Bindings, cfg.HideSearch, cfg.Query != ""), cfg.ExtraActions...)
+	actions := cfg.FooterActions
+	if actions == nil {
+		actions = append(defaultOverlayActions(cfg.Bindings, cfg.HideSearch, cfg.Query != ""), cfg.ExtraActions...)
+	}
 
 	parts := []string{chrome.StatusMode.Render(mode)}
 	for _, a := range actions {
@@ -323,6 +335,8 @@ func renderOverlayBodyRows(cfg OverlayListConfig, items []OverlayItem, cursor, s
 		marker := strings.Repeat(" ", markerW)
 		if item.IsActive && !cfg.NoActiveMarker {
 			marker = markerStyle.Render("•") + " "
+		} else if item.Bar != nil && !cfg.NoActiveMarker {
+			marker = lipgloss.NewStyle().Foreground(item.Bar).Background(bg).Render("▌") + baseStyle.Render(" ")
 		}
 
 		hint := item.Hint

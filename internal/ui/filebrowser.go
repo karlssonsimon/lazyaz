@@ -210,6 +210,9 @@ func (s *FileBrowserState) HandleKey(key string) FileBrowserResult {
 
 	switch {
 	case km.FilterInput.Matches(key):
+		// A visual range is a pair of row numbers, and filtering renumbers
+		// the rows. Mark the range now, while it is the one on screen.
+		s.commitVisual()
 		s.filterInputOpen = true
 	case km.CursorDown.Matches(key):
 		s.moveCursor(1)
@@ -230,16 +233,15 @@ func (s *FileBrowserState) HandleKey(key string) FileBrowserResult {
 		}
 		cur := visible[s.cursor]
 		if cur.IsDir() {
-			s.cwd = filepath.Join(s.cwd, cur.Name())
-			s.cursor = 0
-			s.clearFilter()
-			s.loadEntries()
+			s.enterDir(filepath.Join(s.cwd, cur.Name()))
 		}
 	case km.OpenFocused.Matches(key):
 		// Marks win: if anything is marked, Enter submits the marks.
 		// Otherwise: a directory under the cursor navigates in (use l/right
 		// for explicit nav with marks held); a file under the cursor
-		// submits just that file.
+		// submits just that file. A range still open counts as marked, so
+		// confirming from visual mode sends the whole range.
+		s.commitVisual()
 		if len(s.marked) > 0 {
 			return FileBrowserResult{Action: FBActionConfirm, Selected: s.Marked()}
 		}
@@ -249,16 +251,14 @@ func (s *FileBrowserState) HandleKey(key string) FileBrowserResult {
 		}
 		cur := visible[s.cursor]
 		if cur.IsDir() {
-			s.cwd = filepath.Join(s.cwd, cur.Name())
-			s.cursor = 0
-			s.clearFilter()
-			s.loadEntries()
+			s.enterDir(filepath.Join(s.cwd, cur.Name()))
 			return FileBrowserResult{Action: FBActionNone}
 		}
 		return FileBrowserResult{Action: FBActionConfirm, Selected: []string{filepath.Join(s.cwd, cur.Name())}}
 	case km.Cancel.Matches(key):
 		// Peel filter first (mirrors how the blobs pane handles esc).
 		if s.filterQuery != "" {
+			s.commitVisual()
 			s.clearFilter()
 			s.clampCursor()
 			return FileBrowserResult{Action: FBActionNone}
@@ -267,24 +267,13 @@ func (s *FileBrowserState) HandleKey(key string) FileBrowserResult {
 	case km.NavigateLeft.Matches(key):
 		parent := filepath.Dir(s.cwd)
 		if parent != s.cwd {
-			s.cwd = parent
-			s.cursor = 0
-			s.clearFilter()
-			s.loadEntries()
+			s.enterDir(parent)
 		}
 	case km.ToggleMark.Matches(key):
 		s.toggleCurrentMark()
 	case km.ToggleVisualLine.Matches(key):
 		if s.visual {
-			visible := s.VisibleEntries()
-			lo, hi := s.anchor, s.cursor
-			if lo > hi {
-				lo, hi = hi, lo
-			}
-			for i := lo; i <= hi && i < len(visible); i++ {
-				s.marked[filepath.Join(s.cwd, visible[i].Name())] = true
-			}
-			s.visual = false
+			s.commitVisual()
 		} else {
 			s.anchor = s.cursor
 			s.visual = true
@@ -293,6 +282,32 @@ func (s *FileBrowserState) HandleKey(key string) FileBrowserResult {
 		s.anchor, s.cursor = s.cursor, s.anchor
 	}
 	return FileBrowserResult{Action: FBActionNone}
+}
+
+// enterDir shows dir from the top. Marks are kept, but an open visual
+// range is dropped: its anchor is an index into the listing being left.
+func (s *FileBrowserState) enterDir(dir string) {
+	s.cwd = dir
+	s.cursor = 0
+	s.visual = false
+	s.clearFilter()
+	s.loadEntries()
+}
+
+// commitVisual marks every entry in the open visual range and closes it.
+func (s *FileBrowserState) commitVisual() {
+	if !s.visual {
+		return
+	}
+	visible := s.VisibleEntries()
+	lo, hi := s.anchor, s.cursor
+	if lo > hi {
+		lo, hi = hi, lo
+	}
+	for i := lo; i <= hi && i < len(visible); i++ {
+		s.marked[filepath.Join(s.cwd, visible[i].Name())] = true
+	}
+	s.visual = false
 }
 
 func (s *FileBrowserState) handleFilterInputKey(key string) FileBrowserResult {
@@ -353,11 +368,7 @@ func (s *FileBrowserState) Paste(text string) {
 		if !info.IsDir() {
 			dir, focus = filepath.Dir(p), filepath.Base(p)
 		}
-		s.cwd = dir
-		s.cursor = 0
-		s.visual = false
-		s.clearFilter()
-		s.loadEntries()
+		s.enterDir(dir)
 		for i, e := range s.entries {
 			if e.Name() == focus {
 				s.cursor = i
@@ -463,41 +474,83 @@ func RenderFileBrowser(state FileBrowserState, styles Styles, width, height int,
 	visible := state.VisibleEntries()
 	items := make([]OverlayItem, len(visible))
 	for i, e := range visible {
-		prefix := "  "
-		if state.marked[filepath.Join(state.cwd, e.Name())] {
-			prefix = "● "
-		} else if state.visual && insideVisualRange(state.anchor, state.cursor, i) {
-			prefix = "· "
-		}
-		suffix := ""
+		item := OverlayItem{Label: e.Name()}
 		if e.IsDir() {
-			suffix = "/"
+			item.Label += "/"
 		}
-		items[i] = OverlayItem{Label: prefix + e.Name() + suffix}
+		// Same bars as the list panes: marked rows and rows inside an
+		// open visual range.
+		if state.marked[filepath.Join(state.cwd, e.Name())] {
+			item.Bar = styles.Accent2.GetForeground()
+		} else if state.visual && insideVisualRange(state.anchor, state.cursor, i) {
+			item.Bar = styles.Warning.GetForeground()
+		}
+		items[i] = item
 	}
 
-	title := truncateMiddle(state.cwd, 60)
-	hint := "/ filter · g/G top/bot · ctrl+d/u half-page · space mark · v range · o swap · enter"
+	title := "Select files"
+	if n := len(state.marked); n > 0 {
+		// Marks made in other directories are not on screen, so count them.
+		title = fmt.Sprintf("Select files (%d marked)", n)
+	}
+
+	// The footer lists the keys that work right now, printed from the
+	// keymap so a remapped key shows as the user bound it.
+	km := state.km
+	cancel := StatusAction{Key: km.Cancel.Short(), Label: "close"}
+	if state.filterQuery != "" {
+		cancel.Label = "clear"
+	}
+	footer := []StatusAction{
+		{Key: km.NavigateLeft.Short() + "/" + km.OpenFocusedAlt.Short(), Label: "dir"},
+		{Key: km.ToggleMark.Short(), Label: "mark"},
+		{Key: km.ToggleVisualLine.Short(), Label: "range"},
+		{Key: km.FilterInput.Short(), Label: "filter"},
+		{Key: km.OpenFocused.Short(), Label: "select"},
+		cancel,
+	}
+	hideSearch := !state.filterInputOpen && state.filterQuery == ""
 	if state.filterInputOpen {
-		hint = "type to filter · enter apply · esc clear"
-	} else if state.filterQuery != "" {
-		hint = "esc clear filter · / edit · enter confirm · space mark"
+		// Every other key types into the filter.
+		footer = []StatusAction{
+			{Key: "enter", Label: "apply"},
+			{Key: "esc", Label: "clear"},
+		}
+	}
+
+	// The header's right side shows where the browser is, in whatever
+	// room the title and the filter leave on the row.
+	innerW := min(fileBrowserInnerWidth, width-10)
+	room := innerW - len([]rune(title)) - 4
+	if !hideSearch {
+		room -= len([]rune(state.filterQuery)) + 20
+	}
+	right := ""
+	if room >= 12 {
+		right = truncateMiddle(state.cwd, room)
 	}
 	if state.notice != "" {
-		hint = state.notice
+		right = state.notice
 	}
 
 	cfg := OverlayListConfig{
-		Title:       fmt.Sprintf("Select files — %s", title),
-		Query:       state.filterQuery,
-		QueryCursor: state.filterCaret,
-		CloseHint:   hint,
-		MaxVisible:  18,
-		HideSearch:  !state.filterInputOpen && state.filterQuery == "",
-		Center:      true,
+		Title:         title,
+		Query:         state.filterQuery,
+		QueryCursor:   state.filterCaret,
+		CloseHint:     right,
+		InnerWidth:    fileBrowserInnerWidth,
+		MaxVisible:    18,
+		HideSearch:    hideSearch,
+		Center:        true,
+		FooterActions: footer,
 	}
 	return RenderOverlayList(cfg, items, state.cursor, styles, width, height, base)
 }
+
+// fileBrowserInnerWidth leaves the header room for a long path. The
+// footer's key hints fit in less: they stay on one row in an 80-column
+// terminal.
+const fileBrowserInnerWidth = 88
 
 func insideVisualRange(anchor, cursor, i int) bool {
 	lo, hi := anchor, cursor
@@ -510,12 +563,13 @@ func insideVisualRange(anchor, cursor, i int) bool {
 // truncateMiddle shortens a path with a "…" in the middle so the ends
 // (which carry the most info) stay visible.
 func truncateMiddle(s string, maxLen int) string {
-	if len(s) <= maxLen {
+	r := []rune(s)
+	if len(r) <= maxLen {
 		return s
 	}
 	if maxLen < 4 {
-		return s[:maxLen]
+		return string(r[:maxLen])
 	}
 	half := (maxLen - 1) / 2
-	return s[:half] + "…" + s[len(s)-(maxLen-1-half):]
+	return string(r[:half]) + "…" + string(r[len(r)-(maxLen-1-half):])
 }
